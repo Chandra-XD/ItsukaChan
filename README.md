@@ -174,6 +174,15 @@ Invite atau kirim pesan ke orang di luar kontak, apalagi banyak dan cepet, itu g
 
 Pake script ini risiko sendiri ya, nomor kena banned tanggung jawab yang make.
 
+## Donasi bang
+
+Kalo script ini ngebantu, boleh banget traktir kopi biar semangat ngopreknya:
+
+- [Saweria](https://saweria.co/pnggilajacn)
+- [Trakteer](https://trakteer.id/pnggilajacn)
+
+Nggak wajib kok, pake aja dulu, donasi belakangan juga nggak apa-apa.
+
 ## Thanks To
 
 - Allah SWT
