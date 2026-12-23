@@ -129,4 +129,4 @@ Pakai bot ini dengan risiko sendiri. Nomor yang kena banned adalah tanggung jawa
 
 ## Lisensi
 
-GPL-3.0, lihat [LICENSE](LICENSE).
+GPL-3.0-or-later, lihat [LICENSE](LICENSE).
