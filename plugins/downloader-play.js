@@ -1,24 +1,43 @@
-import yts from 'yt-search'
-import ytdl from 'ytdl-core'
+import { parseId, search, downloadAudio } from '../lib/youtube.js'
 
 let handler = async (m, { conn, text }) => {
-  if (!text) throw 'Input Query'
-conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
-  let vid = await yts(ytdl.validateURL(text) ? { videoId: await ytdl.getURLVideoID(text) } : { query: text })
-	vid = vid.videos ? vid.videos[0] : vid
-  if (!vid) throw 'Video/Audio Tidak Ditemukan'
+	if (!text) throw 'Input Query'
+	await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } })
 
-  let { title, description, url, seconds, timestamp, views, ago, thumbnail } = vid
-  		
-  let capt = `*Title:* ${title}\n*Published:* ${ago}\n*Views:* ${views}\n*Description:* ${description}\n*Url:* ${url}`
-  
-  let api = (await axios.get("https://ochinpo-helper.hf.space/yt?query="+ url)).data 
-  let x1 = api.result
-  
-  let ytthumb = await (await conn.getFile(thumbnail)).data
-  let repl = await conn.reply(m.chat, capt, m, { contextInfo: { externalAdReply :{ mediaUrl: url, mediaType: 1, description: null, title: title, body: description, renderLargerThumbnail: true, thumbnail: ytthumb, sourceUrl: url }}})
-  
-  await conn.sendMessage(m.chat, { [seconds > 1900 ? 'document' : 'audio']: { url: x1.download.audio }, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }, { quoted: repl })
+	let found, song
+	try {
+		const id = parseId(text)
+		found = id ? { id } : await search(text)
+		song = await downloadAudio(found.id)
+	} catch (e) {
+		await conn.sendMessage(m.chat, { react: { text: '❌', key: m.key } })
+		return m.reply(`Gagal mencari audio YouTube: ${e.message || e}`)
+	}
+	const title = song.title || found.title
+	const page = `https://youtu.be/${found.id}`
+	const desc = song.description?.slice(0, 200) || ''
+
+	let thumb = {}
+	if (song.thumbnail) {
+		try { thumb = { thumbnail: (await conn.getFile(song.thumbnail)).data } } catch {}
+	}
+
+	const caption = `*Title:* ${title}\n*Channel:* ${song.author || '-'}\n*Duration:* ${found.timestamp || '-'}\n*Url:* ${page}`
+	const repl = await conn.reply(m.chat, caption, m, {
+		contextInfo: {
+			externalAdReply: {
+				mediaUrl: page, mediaType: 1, title, body: desc,
+				renderLargerThumbnail: true, sourceUrl: page, ...thumb
+			}
+		}
+	})
+
+	const isLong = (song.duration || found.duration || 0) > 1900
+	await conn.sendMessage(m.chat, isLong
+		? { document: { url: song.url }, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }
+		: { audio: { url: song.url }, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }, { quoted: repl })
+
+	await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
 	// By Chandra XD
 	// Follow bang
 	// TikTok : @pnggilajacn

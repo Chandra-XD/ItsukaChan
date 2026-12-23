@@ -1,42 +1,338 @@
 import fetch from 'node-fetch'
 import webp from 'node-webpmux'
 import { Sticker } from 'wa-sticker-formatter'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import crypto from 'crypto'
 
-let handler = async (m, { conn, args, usedPrefix, command }) => {
-	let stiker = false
+const execFileAsync = promisify(execFile)
+
+// Stiker audio (fitur baru WhatsApp):
+// - .s reply gambar  -> bot nanya mau pakai audio apa tidak, nunggu sebentar;
+//                       kalau tidak ada audio, langsung jadi stiker biasa.
+// - .s reply video   -> muncul dua pilihan: GIF atau stiker audio.
+// - .s reply audio   -> audio disimpan, lalu reply gambar/video pakai .s.
+//
+// Catatan teknis (dicek dari @itsliaaa/baileys 0.5.6 yang terpasang):
+// README fork itu cuma mendokumentasikan stiker biasa, stiker pack, Lottie,
+// dan audio terpisah. Tidak ada API/helper stiker audio. Yang ada di proto
+// cuma wrapper `audioStickerMessage` (FutureProofMessage) dan field
+// `stickerMessage.audioMessage`, plus jalur kirim raw. Jadi di sini stiker
+// dan audio di-upload terpisah lewat prepareWAMessageMedia, lalu digabung
+// jadi satu pesan raw audioStickerMessage. Kalau pengiriman raw itu gagal,
+// fallback-nya stiker biasa + audio dikirim terpisah biar tidak hilang.
+
+const WAIT_MS = 45_000
+const pending = new Map() // key: chat|sender
+
+const keyOf = (m) => `${m.chat}|${m.sender}`
+
+function clearPending(key) {
+	const p = pending.get(key)
+	if (p?.timer) clearTimeout(p.timer)
+	pending.delete(key)
+	return p
+}
+
+// Ekstrak track audio dari video pakai ffmpeg jadi Ogg/Opus (format audio
+// WhatsApp), sekalian baca durasinya pakai ffprobe. Dulu file videonya
+// dilampirkan apa adanya sebagai audio/mp4, durasinya jadi NaN dan audionya
+// tidak bunyi di client.
+async function extractAudioFromVideo(videoBuffer) {
+	const id = crypto.randomBytes(6).toString('hex')
+	const inFile = path.join(os.tmpdir(), `sticker-vid-${id}.mp4`)
+	const outFile = path.join(os.tmpdir(), `sticker-aud-${id}.ogg`)
 	try {
-		let [packname, ...author] = args.join` `.split`|`
-		author = (author || []).join`|`
-		let q = m.quoted ? m.quoted : m
-		let mime = (q.msg || q).mimetype || q.mediaType || ''
-		if (/webp/g.test(mime)) {
-			let img = await q.download?.()
-			stiker = await addExif(img, packname || '', author || '')
-		} else if (/image/g.test(mime)) {
-			let img = await q.download?.()
-			stiker = await createSticker(img, false, packname || '', author || '')
-		} else if (/video/g.test(mime)) {
-		//	if ((q.msg || q).seconds > 10) throw 'Max 10 seconds!'
-			let img = await q.download?.()
-			stiker = await mp4ToWebp(img, { pack: packname || '', author: author || '' })
-		} else if (args[0] && isUrl(args[0])) {
-			stiker = await createSticker(false, args[0], '', author, 20)
-		} else throw `Reply an image/video/sticker with command ${usedPrefix + command}`
+		await fs.promises.writeFile(inFile, videoBuffer)
+		await execFileAsync('/usr/bin/ffmpeg', [
+			'-y', '-i', inFile,
+			'-vn', '-map', '0:a:0',
+			'-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', '-ac', '1',
+			outFile
+		], { timeout: 60_000 })
+		const buffer = await fs.promises.readFile(outFile)
+		let seconds = 0
+		try {
+			const { stdout } = await execFileAsync('/usr/bin/ffprobe', [
+				'-v', 'error', '-show_entries', 'format=duration',
+				'-of', 'default=noprint_wrappers=1:nokey=1', outFile
+			], { timeout: 30_000 })
+			seconds = Math.round(parseFloat(stdout)) || 0
+		} catch {}
+		return { buffer, mimetype: 'audio/ogg; codecs=opus', seconds }
 	} catch (e) {
-		console.log(e)
-		stiker = e
+		console.log('ekstrak audio video gagal:', e?.stderr || e)
+		throw 'Video ini tidak ada track audionya, atau audionya gagal diekstrak.'
 	} finally {
-		m.reply(stiker)
+		fs.promises.unlink(inFile).catch(() => {})
+		fs.promises.unlink(outFile).catch(() => {})
 	}
 }
-handler.help = ['stiker']
+
+async function sendAudioSticker(conn, m, stickerBuffer, audio) {
+	// audio: { buffer, mimetype } atau { proto } (audioMessage yang sudah ter-upload)
+	const uploadOpts = { upload: conn.waUploadToServer, logger: conn.logger, jid: m.chat }
+	const { stickerMessage } = await conn.prepareWAMessageMedia({ sticker: stickerBuffer }, uploadOpts)
+	let audioMessage = audio.proto
+	if (!audioMessage) {
+		;({ audioMessage } = await conn.prepareWAMessageMedia(
+			{ audio: audio.buffer, mimetype: audio.mimetype || undefined, ptt: false },
+			uploadOpts
+		))
+	}
+	if (audio.seconds > 0) audioMessage.seconds = audio.seconds
+	stickerMessage.audioMessage = audioMessage
+	stickerMessage.stickerSentTs = Date.now()
+	return conn.sendMessage(
+		m.chat,
+		{ audioStickerMessage: { message: { stickerMessage } }, raw: true },
+		{ quoted: m }
+	)
+}
+
+async function sendStickerMaybeAudio(conn, m, stickerBuffer, audio) {
+	if (!audio) return conn.sendMessage(m.chat, { sticker: stickerBuffer }, { quoted: m })
+	try {
+		return await sendAudioSticker(conn, m, stickerBuffer, audio)
+	} catch (e) {
+		console.log('stiker audio raw gagal, fallback terpisah:', e)
+		await conn.sendMessage(m.chat, { sticker: stickerBuffer }, { quoted: m })
+		if (audio.buffer) {
+			await conn.sendMessage(
+				m.chat,
+				{ audio: audio.buffer, mimetype: audio.mimetype || undefined, ptt: false },
+				{ quoted: m }
+			)
+		}
+		await m.reply('Stikernya jadi, tapi audionya gagal nempel jadi gw kirim terpisah ya.')
+	}
+}
+
+async function makeStickerFrom(q, mime, packname, author) {
+	if (/webp/i.test(mime)) {
+		const img = await q.download?.()
+		if (!img) throw 'Gagal download stikernya.'
+		return addExif(img, packname || '', author || '')
+	}
+	if (/image/i.test(mime)) {
+		const img = await q.download?.()
+		if (!img) throw 'Gagal download gambarnya.'
+		return createSticker(img, false, packname || '', author || '')
+	}
+	if (/video/i.test(mime)) {
+		const vid = await q.download?.()
+		if (!vid) throw 'Gagal download videonya.'
+		return mp4ToWebp(vid, { pack: packname || '', author: author || '' })
+	}
+	throw 'Reply gambar, video, atau stiker ya.'
+}
+
+const isAudioUrl = (t) => /^https?:\/\/\S+\.(mp3|ogg|opus|m4a|wav|aac)(\?\S*)?$/i.test(t || '')
+const isImageUrl = (t) => /^https?:\/\/\S+\.(jpe?g|png|gif|webp)(\?\S*)?$/i.test(t || '')
+
+async function fetchBuffer(url) {
+	const res = await fetch(url)
+	if (!res.ok) throw `Gagal ambil file dari link (${res.status}).`
+	return Buffer.from(await res.arrayBuffer())
+}
+
+let handler = async (m, { conn, args, usedPrefix, command }) => {
+	const key = keyOf(m)
+	const q = m.quoted ? m.quoted : m
+	const mime = (q.msg || q).mimetype || q.mediaType || ''
+	const first = (args[0] || '').toLowerCase()
+	const wantAudioCmd = /audio/i.test(command) || first === 'audio'
+	const wantGifCmd = /gif/i.test(command) || first === 'gif'
+	const plainCmd = ['biasa', 'tidak', 'nggak', 'gak', 'no', 'langsung'].includes(first)
+
+	// Pisahkan argumen: link audio/gambar, sisanya pack|author
+	let audioUrl = null
+	let imageUrl = null
+	const rest = []
+	for (const a of args) {
+		if (isAudioUrl(a)) audioUrl = a
+		else if (isImageUrl(a)) imageUrl = a
+		else if (!['audio', 'gif', 'biasa', 'tidak', 'nggak', 'gak', 'no', 'langsung', 'batal'].includes(a.toLowerCase())) rest.push(a)
+	}
+	let [packname, ...authorParts] = rest.join(' ').split('|')
+	const author = (authorParts || []).join('|')
+
+	try {
+		if (first === 'batal') {
+			clearPending(key)
+			return m.reply('Oke, dibatalin.')
+		}
+
+		// Jawaban pilihan dari tombol / perintah lanjutan, tanpa media baru
+		const p = pending.get(key)
+		if (p && !/image|video|webp|audio/i.test(mime)) {
+			if (p.kind === 'image' && (plainCmd || wantGifCmd)) {
+				clearPending(key)
+				return sendStickerMaybeAudio(conn, m, p.stickerBuffer, null)
+			}
+			if (p.kind === 'image' && wantAudioCmd) {
+				p.waitAudio = true
+				if (p.timer) clearTimeout(p.timer)
+				p.timer = setTimeout(() => p.finishPlain?.(), WAIT_MS)
+				return m.reply('Oke, kirim audionya sekarang (audio / voice note), gw tunggu 45 detik. Kalau tidak ada, jadi stiker biasa.')
+			}
+			if (p.kind === 'video' && wantGifCmd) {
+				clearPending(key)
+				const stickerBuffer = await mp4ToWebp(p.videoBuffer, { pack: p.packname, author: p.author })
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, null)
+			}
+			if (p.kind === 'video' && wantAudioCmd) {
+				clearPending(key)
+				const stickerBuffer = await mp4ToWebp(p.videoBuffer, { pack: p.packname, author: p.author })
+				const audio = await extractAudioFromVideo(p.videoBuffer)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, audio)
+			}
+		}
+
+		// Reply audio: simpan dulu, atau langsung gabung kalau ada link gambar
+		if (/audio/i.test(mime)) {
+			const buffer = await q.download?.()
+			if (!buffer) throw 'Gagal download audionya.'
+			const audio = { buffer, mimetype: mime }
+			if (imageUrl) {
+				const stickerBuffer = await createSticker(false, imageUrl, packname || '', author || '', 20)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, audio)
+			}
+			if (p?.kind === 'image') {
+				clearPending(key)
+				return sendStickerMaybeAudio(conn, m, p.stickerBuffer, audio)
+			}
+			clearPending(key)
+			pending.set(key, { kind: 'audio', audio, timer: setTimeout(() => pending.delete(key), 5 * 60_000) })
+			return m.reply(`Audio disimpan. Sekarang reply gambar/video/stiker pakai ${usedPrefix}s, nanti audionya nempel jadi stiker audio. Berlaku 5 menit.`)
+		}
+
+		// Reply gambar / stiker
+		if (/image|webp/i.test(mime)) {
+			const stickerBuffer = await makeStickerFrom(q, mime, packname, author)
+			if (audioUrl) {
+				const buffer = await fetchBuffer(audioUrl)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, { buffer })
+			}
+			if (p?.kind === 'audio') {
+				clearPending(key)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, p.audio)
+			}
+			if (plainCmd) return sendStickerMaybeAudio(conn, m, stickerBuffer, null)
+			// Tanya dulu mau pakai audio apa tidak, tunggu 45 detik.
+			clearPending(key)
+			const entry = { kind: 'image', stickerBuffer, waitAudio: wantAudioCmd, timer: null }
+			entry.finishPlain = async () => {
+				if (pending.get(key) !== entry) return
+				pending.delete(key)
+				try {
+					await conn.sendMessage(m.chat, { sticker: stickerBuffer }, { quoted: m })
+				} catch (e) {
+					console.log('kirim stiker biasa setelah timeout gagal:', e)
+				}
+			}
+			entry.timer = setTimeout(() => entry.finishPlain(), WAIT_MS)
+			pending.set(key, entry)
+			const text = wantAudioCmd
+				? 'Kirim audionya sekarang (audio / voice note), gw tunggu 45 detik. Kalau tidak ada, jadi stiker biasa.'
+				: 'Mau pakai audio? Kirim audio / voice note-nya sekarang, gw tunggu 45 detik.\nKalau tidak mau, pencet Stiker biasa atau diamkan saja, nanti langsung jadi stiker biasa.'
+			try {
+				return await conn.sendButton(m.chat, text, 'ItsukaChan', [
+					['🎵 Pakai audio', `${usedPrefix}s audio`],
+					['🖼️ Stiker biasa', `${usedPrefix}s biasa`]
+				], m)
+			} catch {
+				return m.reply(text)
+			}
+		}
+
+		// Reply video: dua pilihan, GIF atau stiker audio
+		if (/video/i.test(mime)) {
+			const videoBuffer = await q.download?.()
+			if (!videoBuffer) throw 'Gagal download videonya.'
+			if (audioUrl) {
+				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
+				const buffer = await fetchBuffer(audioUrl)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, { buffer })
+			}
+			if (p?.kind === 'audio') {
+				clearPending(key)
+				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, p.audio)
+			}
+			if (wantGifCmd || plainCmd) {
+				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, null)
+			}
+			if (wantAudioCmd) {
+				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
+				const audio = await extractAudioFromVideo(videoBuffer)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, audio)
+			}
+			clearPending(key)
+			const entry = { kind: 'video', videoBuffer, packname: packname || '', author: author || '', timer: null }
+			entry.timer = setTimeout(() => {
+				if (pending.get(key) === entry) pending.delete(key)
+			}, 2 * 60_000)
+			pending.set(key, entry)
+			const text = 'Video ini mau dibikin apa?'
+			try {
+				return await conn.sendButton(m.chat, text, 'ItsukaChan', [
+					['🎞️ GIF', `${usedPrefix}s gif`],
+					['🎵 Stiker audio', `${usedPrefix}s audio`]
+				], m)
+			} catch {
+				return m.reply(`${text}\nBalas ${usedPrefix}s gif atau ${usedPrefix}s audio.`)
+			}
+		}
+
+		// Link gambar saja
+		if (imageUrl) {
+			const stickerBuffer = await createSticker(false, imageUrl, packname || '', author || '', 20)
+			if (audioUrl) {
+				const buffer = await fetchBuffer(audioUrl)
+				return sendStickerMaybeAudio(conn, m, stickerBuffer, { buffer })
+			}
+			return sendStickerMaybeAudio(conn, m, stickerBuffer, null)
+		}
+
+		throw `Reply gambar/video/stiker/audio pakai ${usedPrefix + command}\nGambar: ditanya mau pakai audio apa tidak.\nVideo: pilih GIF atau stiker audio.`
+	} catch (e) {
+		console.log(e)
+		return m.reply(typeof e === 'string' ? e : 'Gagal bikin stikernya, coba lagi ya.')
+	}
+}
+
+// Tangkap audio / voice note yang dikirim saat bot lagi nunggu audio
+// untuk gambar (tanpa perlu perintah lagi).
+handler.all = async function (m) {
+	try {
+		if (!m || m.fromMe || m.isBaileys) return
+		if (/^\W?s(tic?ker|tiker)?(gif|audio)?\b/i.test(m.text || '')) return // biar ditangani handler perintah
+		const key = keyOf(m)
+		const p = pending.get(key)
+		if (!p || p.kind !== 'image') return
+		const mime = (m.msg || m).mimetype || ''
+		if (!/audio/i.test(mime) && m.mtype !== 'audioMessage') return
+		const buffer = await m.download?.()
+		if (!buffer) return
+		clearPending(key)
+		await sendStickerMaybeAudio(this, m, p.stickerBuffer, { buffer, mimetype: mime })
+	} catch (e) {
+		console.log('tangkap audio stiker gagal:', e)
+	}
+}
+
+handler.help = ['stiker', 'stikeraudio']
 handler.tags = ['general']
-handler.alias = ['stiker', 'sticker', 'sgif', 'stikergif', 'stickergif']
-handler.command = /^s(tic?ker)?(gif)?$/i
+handler.alias = ['stiker', 'sticker', 'sgif', 'stikergif', 'stickergif', 'stikeraudio', 'stickeraudio']
+handler.command = /^s(tic?ker|tiker)?(gif|audio)?$/i
 
 export default handler
 
-const isUrl = (text) => text.match(new RegExp(/https?:\/\/(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*)(jpe?g|gif|png)/, 'gi'))
 
 async function createSticker(img, url, packName, authorName, quality) {
 	let stickerMetadata = {

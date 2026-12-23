@@ -39,7 +39,18 @@ npm start
 
 Udah, gitu doang. Restart berikutnya tinggal `npm start` lagi, nggak usah pairing ulang selama folder `session/` masih ada dan belum lu lepas dari WA. Folder `session/` jangan dibagi ke siapa-siapa, itu sama aja login WA lu.
 
-Node yang dipake minimal versi 20, di Node 26 aman. ffmpeg sama ImageMagick opsional, nggak ada juga bot tetep jalan, paling fitur video/sticker tertentu aja yang nggak bisa.
+Node yang dipake minimal versi 20, di Node 26 aman.
+
+**ffmpeg wajib dipasang**, jangan diskip. Stiker audio dari video butuh ffmpeg buat ngambil audionya, fitur audio lain kaya `.tomp3` juga butuh. Kalo ffmpeg nggak ada, bot emang tetep jalan, tapi stiker audio dari video bakal gagal atau audionya nggak bunyi. ImageMagick yang opsional, nggak ada juga nggak apa-apa.
+
+Pasang ffmpeg-nya gampang:
+
+- VPS / Ubuntu / Debian: `apt update && apt install -y ffmpeg`
+- Termux: `pkg install ffmpeg -y`
+- Panel Pterodactyl: pastiin egg/image panelnya udah ada ffmpeg-nya, kalo belum ada minta admin panelnya pasangin atau ganti egg yang udah include ffmpeg, soalnya di panel biasanya lu nggak bisa `apt install` sendiri.
+- Windows / RDP: download ffmpeg dari web resminya, ekstrak, terus masukin folder `bin`-nya ke PATH.
+
+Cek udah kepasang apa belum pake `ffmpeg -version`. Kalo keluar versinya, aman.
 
 ## Run di mana aja
 
@@ -65,7 +76,7 @@ pm2 save
 
 ### Run di RDP / Windows
 
-Install dulu Git sama NodeJS dari web resminya, ffmpeg sama ImageMagick kalo mau. Abis itu buka CMD/PowerShell:
+Install dulu Git, NodeJS, sama ffmpeg dari web resminya, ffmpeg-nya wajib ya, masukin folder `bin` ffmpeg ke PATH. ImageMagick kalo mau aja. Abis itu buka CMD/PowerShell:
 
 ```bash
 git clone https://github.com/Chandra-XD/ItsukaChan
@@ -79,7 +90,7 @@ Jangan tutup jendela CMD-nya kalo mau botnya tetep nyala, atau pake pm2 kaya di 
 
 ### Run di panel Pterodactyl
 
-Upload/clone script ini ke panel, pastiin egg-nya NodeJS. Di console panel jalanin urutannya sama:
+Upload/clone script ini ke panel, pastiin egg-nya NodeJS dan udah ada ffmpeg-nya, soalnya stiker audio dari video butuh ffmpeg dan di panel lu biasanya nggak bisa pasang sendiri. Kalo egg-nya belum ada ffmpeg, minta admin panelnya pasangin dulu. Di console panel jalanin urutannya sama:
 
 ```bash
 npm install
