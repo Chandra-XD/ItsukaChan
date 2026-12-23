@@ -1,132 +1,190 @@
+<p align="center">
+<img src="https://raw.githubusercontent.com/Chandra-XD/cn-grabbed-result/main/media/gif/itsuka%20kotori%20on%20Tumblr.gif" />
+</p>
+
+<a href="https://github.com/Chandra-XD/ItsukaChan/network/members"><img title="Forks" src="https://img.shields.io/github/forks/Chandra-XD/ItsukaChan?label=Forks&color=blue&style=flat-square"></a>
+<a href="https://github.com/Chandra-XD/ItsukaChan/watchers"><img title="Watchers" src="https://img.shields.io/github/watchers/Chandra-XD/ItsukaChan?label=Watchers&color=green&style=flat-square"></a>
+<a href="https://github.com/Chandra-XD/ItsukaChan/stargazers"><img title="Stars" src="https://img.shields.io/github/stars/Chandra-XD/ItsukaChan?label=Stars&color=yellow&style=flat-square"></a>
+<a href="https://github.com/Chandra-XD/ItsukaChan/issues"><img title="Issues" src="https://img.shields.io/github/issues/Chandra-XD/ItsukaChan?label=Issues&color=success&style=flat-square"></a>
+
 # ItsukaChan
 
-Bot WhatsApp sederhana berbasis [Baileys itsliaaa](https://github.com/itsliaaa/baileys), fokusnya downloader dan self bot. Script lama yang sudah dirapikan dan disesuaikan supaya jalan dengan Baileys sekarang.
+Bot WA jadul yang dihidupin lagi, sekarang pake [Baileys itsliaaa](https://github.com/itsliaaa/baileys). Isinya ya gitu-gitu aja, downloader, menu grup, tools, game receh, sama self bot. Fitur lengkapnya cek sendiri pake `.menu`, kontak owner pake `.owner`.
 
-Kirim `.menu` ke bot buat lihat daftar perintahnya, dan `.owner` buat kontak owner.
+Yang udah support dari Baileys-nya: button, interactive/native flow, list, carousel, poll, album foto+video, sticker pack, rich response, edit/hapus pesan, reaction, pin, forward, newsletter, status, product/order/payment, sama semua event-nya kepasang. Pesan yang diedit jadi command juga tetep dibales bot, misal lu kirim pesan biasa terus lu edit jadi `.menu`.
 
-## Fitur utama
+## Baca ini dulu kalo mau pasang
 
-- Downloader: Facebook (foto dan video), TikTok, Instagram, dan lainnya, lihat menu.
-- Grup: antilink, welcome, pengaturan grup, AFK.
-- Tools, info, game, dan RPG ringan.
-- Perintah owner termasuk eval, hanya untuk nomor yang terdaftar di `config.js`.
-- Pesan yang diedit jadi perintah tetap diproses bot. Contoh: kirim pesan biasa, lalu edit jadi `.menu`, bot akan membalas.
-
-## Dukungan Baileys itsliaaa
-
-Bot ini memakai `@whiskeysockets/baileys` yang diarahkan ke `github:itsliaaa/baileys` di `package.json`. Helper kirimnya ada di `lib/simple.js`, antara lain:
-
-- Button, interactive message / native flow, list, dan carousel.
-- Poll, lokasi, event, album foto+video, sticker pack.
-- Rich response dengan footer AI (`conn.sendAI` / `conn.sendRichResponse`).
-- Edit pesan, hapus pesan, reaction, pin, dan forward.
-- Meta service label: kirim dengan `secureMetaServiceLabel: true`.
-- Newsletter/channel, status, product, order, dan payment.
-- Semua event Baileys terpasang: chats, contacts, groups, lid-mapping, presence, blocklist, labels, newsletter, settings, dan lainnya.
-
-Contoh eval untuk owner:
-
-```js
-await conn.sendAI(m.chat, 'Halo, ini pesan dengan footer AI', m)
-```
-
-```js
-let msg = await conn.reply(m.chat, 'Loading...', m)
-await conn.editMessage(m.chat, msg.key, 'Selesai ✅')
-```
-
-## Syarat
-
-- Node.js 20 ke atas (teruji di Node 26) dan npm.
-- Git, buat clone repo.
-- ffmpeg dan ImageMagick **opsional**. Tanpa keduanya bot tetap jalan, tapi kirim video dan stiker tertentu bisa tidak bekerja.
-
-## Cara install
+Intinya cuma 3 langkah: install module, ambil session, run.
 
 ```bash
-git clone https://github.com/Chandra-XD/ItsukaChan.git
+git clone https://github.com/Chandra-XD/ItsukaChan
 cd ItsukaChan
 npm install
 ```
 
-## Cara ambil sesi (pairing)
-
-Pairing hanya lewat `connect.js`. Jalankan sekali di awal:
+Abis itu ambil session buat konek ke WA:
 
 ```bash
 node connect.js
 ```
 
-1. Masukkan nomor WhatsApp bot saat diminta, format internasional tanpa tanda `+`, contoh `6281234567890`.
-2. Terminal menampilkan pairing code.
-3. Di WhatsApp nomor bot, buka **Perangkat tertaut** → **Tautkan perangkat** → **Tautkan dengan nomor telepon**, lalu masukkan pairing code itu.
-4. Kalau sudah terhubung, hentikan `connect.js` dengan `Ctrl+C`. Sesi tersimpan di folder `session/`.
+Masukin nomor bot di console, pake kode negara, contoh `6281234567890`, jangan pake `08`. Nanti muncul pairing code, masukin di WA nomor bot: Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon. Kalo udah konek, stop connect-nya pake `Ctrl+C`.
 
-Jangan bagikan folder `session/` ke siapa pun, isinya sama seperti login WhatsApp kamu.
-
-## Cara run
+Terakhir run botnya:
 
 ```bash
 npm start
 ```
 
-Bot langsung jalan memakai sesi yang sudah ada. Kalau sesi belum ada, bot akan memberi tahu untuk menjalankan `node connect.js` dulu.
+Udah, gitu doang. Restart berikutnya tinggal `npm start` lagi, nggak usah pairing ulang selama folder `session/` masih ada dan belum lu lepas dari WA. Folder `session/` jangan dibagi ke siapa-siapa, itu sama aja login WA lu.
 
-Restart berikutnya tidak perlu pairing ulang: matikan bot, jalankan `npm start` lagi, bot langsung terhubung selama sesi di `session/` masih valid. Pairing ulang hanya perlu kalau sesi dihapus atau perangkat ditautkan dilepas dari WhatsApp.
+Node yang dipake minimal versi 20, di Node 26 aman. ffmpeg sama ImageMagick opsional, nggak ada juga bot tetep jalan, paling fitur video/sticker tertentu aja yang nggak bisa.
 
-## Tambah owner
+## Run di mana aja
 
-Semua pengaturan ada di `config.js`. **Tidak perlu file `.env`**, jangan bikin `.env` untuk bot ini.
+### Run di VPS / SSH
 
-Owner diatur di `global.owner` dengan format `[nomor, nama, isCreator, lid opsional]`:
+```bash
+apt update && apt upgrade -y
+apt install -y git nodejs npm ffmpeg imagemagick
+git clone https://github.com/Chandra-XD/ItsukaChan
+cd ItsukaChan
+npm install
+node connect.js
+npm start
+```
+
+Biar botnya nggak mati pas SSH ditutup, jalanin pake `screen` atau `tmux`, atau pake pm2:
+
+```bash
+npm install -g pm2
+pm2 start npm --name itsukachan -- start
+pm2 save
+```
+
+### Run di RDP / Windows
+
+Install dulu Git sama NodeJS dari web resminya, ffmpeg sama ImageMagick kalo mau. Abis itu buka CMD/PowerShell:
+
+```bash
+git clone https://github.com/Chandra-XD/ItsukaChan
+cd ItsukaChan
+npm install
+node connect.js
+npm start
+```
+
+Jangan tutup jendela CMD-nya kalo mau botnya tetep nyala, atau pake pm2 kaya di VPS.
+
+### Run di panel Pterodactyl
+
+Upload/clone script ini ke panel, pastiin egg-nya NodeJS. Di console panel jalanin urutannya sama:
+
+```bash
+npm install
+node connect.js
+```
+
+Masukin nomor bot di console panel, pairing code-nya masukin di WA. Kalo udah konek, stop, terus ganti startup command panelnya jadi:
+
+```bash
+npm start
+```
+
+Abis itu tinggal pencet Start di panel. Kalo panel lu nggak bisa input di console pas `node connect.js`, ambil session-nya di tempat lain dulu, terus upload folder `session/`-nya ke panel.
+
+### Run di Termux
+
+```bash
+pkg update && pkg upgrade
+pkg install git nodejs ffmpeg imagemagick -y
+git clone https://github.com/Chandra-XD/ItsukaChan
+cd ItsukaChan
+npm install
+node connect.js
+npm start
+```
+
+Kalo di Termux biasa error aneh-aneh, pake Ubuntu di Termux:
+
+```bash
+apt update && apt full-upgrade
+apt install wget curl git proot-distro
+proot-distro install ubuntu
+proot-distro login ubuntu
+apt update && apt install -y git nodejs npm ffmpeg imagemagick
+git clone https://github.com/Chandra-XD/ItsukaChan
+cd ItsukaChan
+npm install
+node connect.js
+npm start
+```
+
+### Run lokal / laptop
+
+Sama kaya RDP, install Git + NodeJS, clone, `npm install`, `node connect.js`, `npm start`. Beres.
+
+## Ganti owner
+
+Semua setting ada di `config.js`, nggak usah bikin `.env`, emang nggak ada isinya buat bot ini.
+
+Owner diatur di `global.owner`, formatnya `[nomor, nama, isCreator, lid opsional]`:
 
 ```js
 global.owner = [
-  ['6281234567890', 'Nama Owner', true, '123456789012345@lid'],
-  // contoh owner tambahan, ganti 1/2/3 dengan nomor WhatsApp-nya
+  ['6281234567890', 'Nama Owner', true],
+  // owner tambahan tinggal ganti 1/2/3 pake nomor WA-nya, nama kosong juga bisa
   ['1', '', true],
   ['2', '', true],
   ['3', '', true]
 ]
 ```
 
-- Nomor ditulis format internasional tanpa `+` dan tanpa spasi.
-- Baris `1`, `2`, `3` itu contoh kosong. Ganti dengan nomor owner tambahan, nama boleh dikosongkan. Owner tambahan juga dapat akses perintah owner termasuk eval.
-- Baris contoh yang belum diganti otomatis diabaikan bot, tidak memberi akses ke siapa pun.
-- LID opsional: WhatsApp sekarang kadang mengirim chat sebagai kode `@lid`, bukan nomor. Kalau owner tidak dikenali bot, isi LID-nya di elemen keempat seperti contoh di atas.
-- Semua entri `global.owner` dicek bot, bukan cuma entri pertama.
+Nomor pake kode negara tanpa `+`. Baris 1/2/3 yang belum diganti bakal diabaikan bot, nggak ngasih akses ke siapa-siapa. Semua baris owner dicek, bukan cuma yang pertama, jadi owner tambahan juga bisa pake command owner.
+
+Kalo chat owner nggak dikenali bot gara-gara WA ngirimnya pake kode `@lid`, isi LID-nya di kolom keempat:
+
+```js
+['6281234567890', 'Nama Owner', true, '123456789012345@lid']
+```
 
 ## Struktur folder
 
 ```text
 ItsukaChan/
-├── config.js      # owner dan pengaturan bot
-├── connect.js     # ambil sesi / pairing, jalankan sekali di awal
+├── config.js      # owner sama setting bot
+├── connect.js     # ambil session / pairing, sekali di awal doang
 ├── index.js       # pintu masuk npm start
-├── main.js        # koneksi WhatsApp dan event
-├── handler.js     # pemroses perintah
+├── main.js        # koneksi WA sama event
+├── handler.js     # yang ngurus command masuk
 ├── server.js      # server web kecil
 ├── lib/           # helper kirim pesan, store, converter
-├── plugins/       # semua perintah bot, satu file satu fitur
-├── src/           # aset menu dan gambar
-├── session/       # sesi login WhatsApp, jangan dibagikan
-└── database.json  # data user dan pengaturan, dibuat otomatis
+├── plugins/       # semua command bot, satu file satu fitur
+├── src/           # aset menu sama gambar
+├── session/       # session login WA, jangan dibagi
+└── database.json  # data user, kebikin otomatis
 ```
 
-Plugin dimuat otomatis dari folder `plugins/`. Menambah fitur cukup buat file baru di sana mengikuti pola plugin yang sudah ada.
+Plugin ke-load otomatis dari folder `plugins/`, mau nambah fitur tinggal bikin file baru di situ ngikutin pola yang udah ada.
 
-## Peringatan banned
+## Peringatan dikit
 
-Mengundang atau mengirim pesan ke nomor di luar kontak, apalagi banyak dan cepat, gampang kena banned WhatsApp. Itu aturan server WhatsApp, berlaku untuk Baileys apa pun.
+Invite atau kirim pesan ke orang di luar kontak, apalagi banyak dan cepet, itu gampang banget kena banned WA. Baileys apa pun sama aja, yang ngatur server WA-nya. Biar awet, layani yang chat duluan atau nyimpen nomor bot, kasih jeda antar kiriman, jangan broadcast massal, jangan invite orang asing ke grup bertubi-tubi.
 
-Biar awet:
+Pake script ini risiko sendiri ya, nomor kena banned tanggung jawab yang make.
 
-- Layani orang yang chat duluan atau menyimpan nomor bot.
-- Kasih jeda antar kiriman, jangan broadcast massal.
-- Jangan undang orang asing ke grup bertubi-tubi.
+## Thanks To
 
-Pakai bot ini dengan risiko sendiri. Nomor yang kena banned adalah tanggung jawab pemakai.
+- Allah SWT
+- Orang tua
+- [itsliaaa](https://github.com/itsliaaa/baileys) buat Baileys-nya
+- [Adiwajshing](https://github.com/adiwajshing)
+- [Nurutomo](https://github.com/Nurutomo)
+- [BochilGaming](https://github.com/BochilGaming)
+- [Ariffb25](https://github.com/ariffb25)
+- Semua creator bot dan yang selalu support
 
 ## Lisensi
 
-GPL-3.0-or-later, lihat [LICENSE](LICENSE).
+GPL-3.0-or-later, liat [LICENSE](LICENSE).
