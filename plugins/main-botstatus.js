@@ -65,7 +65,7 @@ Internet OUT : *${netsOut}*
         console.log(e)
         conn.reply(m.chat, eror, m)
         if (DevMode) {
-            for (let jid of global.owner.map(v => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').filter(v => v != conn.user.jid)) {
+            for (let jid of (global.owner || []).filter(([number]) => String(number).replace(/[^0-9]/g, '').length >= 10).map(([number]) => String(number).replace(/[^0-9]/g, '') + '@s.whatsapp.net').filter(v => v != conn.user.jid)) {
                 conn.reply(jid, 'Status.js error\nNo: *' + m.sender.split `@` [0] + '*\nCommand: *' + m.text + '*\n\n*' + e + '*', m)
             }
         }

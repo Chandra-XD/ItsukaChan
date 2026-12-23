@@ -1,25 +1,69 @@
-/* function handler(m) {
-let data = global.owner.filter(([id, isCreator]) => id && isCreator)
-this.sendContact(m.chat, data.map(([id, name]) => [id, name]), m)
-}
-handler.alias = ['owner']
-handler.command = /^(owner)$/i
-export default handler */
+let handler = async (m, { conn, usedPrefix }) => {
+  const owners = (global.owner || [])
+    .map(([number, name]) => ({
+      number: String(number).replace(/[^0-9]/g, ''),
+      name: (name || '').trim()
+    }))
+    .filter((o) => o.number.length >= 10)
 
-let handler = async (m, { conn, command }) => { 
-let ownName = `Chandra XD`
-let ownNum = global.owner[0]
-let ownUrl = `https://pnggilajacn.my.id`
-let ownEmail = `cuancari074@gmail.com`
+  if (!owners.length) {
+    return conn.reply(m.chat, 'Owner belum diatur di config.', m)
+  }
 
-if (command == 'owner') {
-let vcard = `BEGIN:VCARD\nVERSION:3.0\nN:WhatsApp;${ownName}\nORG:${ownName}\nTITLE:\nitem1.TEL;waid=${ownNum}:+${ownNum}\nitem1.X-ABLabel:Not a bot and don\'t save\nitem2.URL:${ownUrl}\nitem2.EMAIL;type=INTERNET:${ownEmail}\nitem2.X-ABLabel:\nitem4.ADR:;;Indonesia;;;;\nEND:VCARD`
-await conn.sendMessage(m.chat, { contacts: { displayName: ownName, contacts: [{ vcard }] }}, { quoted: m })
-}
-if (command == 'creator') {
-let vcard = `BEGIN:VCARD\nVERSION:3.0\nN:WhatsApp;${ownName}\nORG:${ownName}\nTITLE:\nitem1.TEL;waid=${ownNum}:+${ownNum}\nitem1.X-ABLabel:Not a bot and don\'t save\nitem2.URL:${ownUrl}\nitem2.EMAIL;type=INTERNET:${ownEmail}\nitem2.X-ABLabel:\nitem4.ADR:;;Indonesia;;;;\nEND:VCARD`
-await conn.sendMessage(m.chat, { contacts: { displayName: ownName, contacts: [{ vcard }] }}, { quoted: m })
-}
+  const botName = global.namebot || 'ItsukaChan'
+  const list = owners
+    .map((o, i) => `${i + 1}. ${o.name || 'Owner'} — wa.me/${o.number}`)
+    .join('\n')
+
+  const text =
+    `👑 *Owner ${botName}*\n\n` +
+    `Halo! Ini kontak owner bot ini. ` +
+    `Silakan hubungi kalau ada keperluan penting, ` +
+    `tolong jangan spam ya 🙏\n\n` +
+    `${list}`
+
+  // Pesan interaktif: tombol chat owner + menu, fallback teks biasa
+  try {
+    const nativeFlow = owners.map((o) => ({
+      text: `💬 Chat ${o.name || 'Owner'}`,
+      url: `https://wa.me/${o.number}`
+    }))
+    nativeFlow.push({ text: '📋 Menu', id: `${usedPrefix || '.'}menu` })
+    await conn.sendInteractive(
+      m.chat,
+      { text, footer: botName, nativeFlow },
+      m
+    )
+  } catch {
+    await conn.reply(m.chat, text, m)
+  }
+
+  // Kontak vcard tetap dikirim biar gampang disimpan
+  const contacts = owners.map((o) => {
+    const display = o.name || 'Owner'
+    return {
+      displayName: display,
+      vcard:
+        `BEGIN:VCARD\nVERSION:3.0\n` +
+        `N:;${display};;;\nFN:${display}\n` +
+        `ORG:Owner ${botName}\n` +
+        `item1.TEL;waid=${o.number}:+${o.number}\n` +
+        `item1.X-ABLabel:Owner ${botName}\nEND:VCARD`
+    }
+  })
+  await conn.sendMessage(
+    m.chat,
+    {
+      contacts: {
+        displayName:
+          owners.length === 1
+            ? owners[0].name || 'Owner'
+            : `${owners.length} kontak owner`,
+        contacts
+      }
+    },
+    { quoted: m }
+  )
 }
 handler.help = ['owner', 'creator']
 handler.tags = ['info']

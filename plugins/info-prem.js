@@ -9,7 +9,7 @@ export async function all(m) {
         user.premiumDate = 0
         user.premium = false
         let ownName = `Chandra XD`
-        let ownNum = global.owner[0]
+        let ownNum = ((global.owner || []).filter(([number]) => String(number).replace(/[^0-9]/g, '').length >= 10)[0] || [])[0]
         let ownUrl = `https://pnggilajacn.my.id`
         let ownEmail = `cuancari074@gmail.com`
         let vcard = `BEGIN:VCARD\nVERSION:3.0\nN:WhatsApp;${ownName}\nORG:${ownName}\nTITLE:\nitem1.TEL;waid=${ownNum}:+${ownNum}\nitem1.X-ABLabel:Not a bot and don\'t save\nitem2.URL:${ownUrl}\nitem2.EMAIL;type=INTERNET:${ownEmail}\nitem2.X-ABLabel:\nitem4.ADR:;;Indonesia;;;;\nEND:VCARD`
