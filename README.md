@@ -1,255 +1,132 @@
-<img src="https://camo.githubusercontent.com/82291b0fe831bfc6781e07fc5090cbd0a8b912bb8b8d4fec0696c881834f81ac/68747470733a2f2f70726f626f742e6d656469612f394575424971676170492e676966" width="800" height="3">
+# ItsukaChan
 
-[![Typing SVG](https://readme-typing-svg.herokuapp.com?color=%2336BCF7&lines=ItsukaBot+-+Md;+Self+bot+ini+bang;+Sama+fiturnya+itu-itu+doang+hehehe)](https://github.com/Chandra-XD/ItsukaChan)
+Bot WhatsApp sederhana berbasis [Baileys itsliaaa](https://github.com/itsliaaa/baileys), fokusnya downloader dan self bot. Script lama yang sudah dirapikan dan disesuaikan supaya jalan dengan Baileys sekarang.
 
-<p align="center">
-<img src="https://raw.githubusercontent.com/Chandra-XD/cn-grabbed-result/main/media/gif/itsuka%20kotori%20on%20Tumblr.gif" />
-</p>
-<a href="https://github.com/Chandra-XD/ItsukaChan/network/members"><img title="Forks" src="https://img.shields.io/github/forks/Chandra-XD/ItsukaChan?label=Forks&color=blue&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/watchers"><img title="Watchers" src="https://img.shields.io/github/watchers/Chandra-XD/ItsukaChan?label=Watchers&color=green&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/stargazers"><img title="Stars" src="https://img.shields.io/github/stars/Chandra-XD/ItsukaChan?label=Stars&color=yellow&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/graphs/contributors"><img title="Contributors" src="https://img.shields.io/github/contributors/Chandra-XD/ItsukaChan?label=Contributors&color=blue&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/issues"><img title="Issues" src="https://img.shields.io/github/issues/Chandra-XD/ItsukaChan?label=Issues&color=success&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/issues?q=is%3Aissue+is%3Aclosed"><img title="Issues" src="https://img.shields.io/github/issues-closed/Chandra-XD/ItsukaChan?label=Issues&color=red&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/pulls"><img title="Pull Request" src="https://img.shields.io/github/issues-pr/Chandra-XD/ItsukaChan?label=PullRequest&color=success&style=flat-square"></a>
-<a href="https://github.com/Chandra-XD/ItsukaChan/pulls?q=is%3Apr+is%3Aclosed"><img title="Pull Request" src="https://img.shields.io/github/issues-pr-closed/Chandra-XD/ItsukaChan?label=PullRequest&color=red&style=flat-square"></a>
-<br>
-<br>
+Kirim `.menu` ke bot buat lihat daftar perintahnya, dan `.owner` buat kontak owner.
 
-<details>
- <summary>Baca Ini Kalo Mau Pasang</summary>
+## Fitur utama
 
-LANGKAH PERTAMA KEK BIASANYA INSTALL MODULE NYA
+- Downloader: Facebook (foto dan video), TikTok, Instagram, dan lainnya, lihat menu.
+- Grup: antilink, welcome, pengaturan grup, AFK.
+- Tools, info, game, dan RPG ringan.
+- Perintah owner termasuk eval, hanya untuk nomor yang terdaftar di `config.js`.
+- Pesan yang diedit jadi perintah tetap diproses bot. Contoh: kirim pesan biasa, lalu edit jadi `.menu`, bot akan membalas.
 
-```bash
-npm install
-```
+## Dukungan Baileys itsliaaa
 
-ATAU BISA PAKE
+Bot ini memakai `@whiskeysockets/baileys` yang diarahkan ke `github:itsliaaa/baileys` di `package.json`. Helper kirimnya ada di `lib/simple.js`, antara lain:
 
-```bash
-yarn .
-```
+- Button, interactive message / native flow, list, dan carousel.
+- Poll, lokasi, event, album foto+video, sticker pack.
+- Rich response dengan footer AI (`conn.sendAI` / `conn.sendRichResponse`).
+- Edit pesan, hapus pesan, reaction, pin, dan forward.
+- Meta service label: kirim dengan `secureMetaServiceLabel: true`.
+- Newsletter/channel, status, product, order, dan payment.
+- Semua event Baileys terpasang: chats, contacts, groups, lid-mapping, presence, blocklist, labels, newsletter, settings, dan lainnya.
 
-KALO UDH AMBIL SESSION BUAT KONEKIN KE WA CARANYA 
-
-```bash
-node connect
-```
-MASUKIN NOMOR LU DI CONSOLE NYA, NTAH DI PANEL ATAUPUN ITU
-NOMOR BERAWALAN PAKE 62 ATAU KODE NEGARA JANGAN 08 LAH INTINYA
-NANTI MUNCUL NOTIFIKASI DARI WA, TRS MASUKIN KODE. INI CONTOH YA
-```bash
-MMEX-KTL5
-```
-KALO UDH KONEK TINGGAL KE CONSOLE LAGI UBAH JADI
-```bash
-node .
-```
-INTINYA KALO UDH AMBIL SESSION YAUDAH UDH KONEK ITU JANGAN LUPA RESTART SEBELUM GANTI COMMAND NYA
-
-PAKE INI KALO MAU SELF BOT 
-```bash
-node . --self
-```
-DAH ITU AJA
-</details>
-
-<details>
- <summary>Cara Pemasangan</summary>
-
-## INSTALL ON TERMUX WITH UBUNTU
-
-[ INSTALLING UBUNTU ]
-
-```bash
-apt update && apt full-upgrade
-apt install wget curl git proot-distro
-proot-distro install ubuntu
-echo "proot-distro login ubuntu" > $PREFIX/bin/ubuntu
-ubuntu
-```
-
----------
-
-[ INSTALLING REQUIRED PACKAGES ]
-
-```bash
-ubuntu
-apt update && apt full-upgrade
-apt install wget curl git ffmpeg imagemagick build-essential libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev dbus-x11 ffmpeg2theora ffmpegfs ffmpegthumbnailer ffmpegthumbnailer-dbg ffmpegthumbs libavcodec-dev libavcodec-extra libavcodec-extra58 libavdevice-dev libavdevice58 libavfilter-dev libavfilter-extra libavfilter-extra7 libavformat-dev libavformat58 libavifile-0.7-bin libavifile-0.7-common libavifile-0.7c2 libavresample-dev libavresample4 libavutil-dev libavutil56 libpostproc-dev libpostproc55 graphicsmagick graphicsmagick-dbg graphicsmagick-imagemagick-compat graphicsmagick-libmagick-dev-compat groff imagemagick-6.q16hdri imagemagick-common libchart-gnuplot-perl libgraphics-magick-perl libgraphicsmagick++-q16-12 libgraphicsmagick++1-dev
-```
-
----------
-
-[ INSTALLING NODEJS & ITSUKA-CHAN ]
-
-```bash
-ubuntu
-curl -fsSL https://deb.nodesource.com/setup_current.x | sudo -E bash -
-apt install -y nodejs gcc g++ make
-git clone https://github.com/Chandra-XD/ItsukaChan
-cd ItsukaChan
-npm install
-npm update
-```
-
----------
-
-## FOR TERMUX/UBUNTU/SSH USER
-
-```bash
-apt update && apt upgrade
-apt install git -y
-apt install nodejs -y
-apt install ffmpeg -y
-apt install imagemagick -y
-git clone https://github.com/Chandra-XD/ItsukaChan
-cd ItsukaChan
-pkg install yarn
-yarn
-
-```
-
----------
-
-## FOR WINDOWS/VPS/RDP USER
-
-* Download And Install Git [`Click Here`](https://git-scm.com/downloads)
-* Download And Install NodeJS [`Click Here`](https://nodejs.org/en/download)
-* Download And Install FFmpeg [`Click Here`](https://ffmpeg.org/download.html) (**Don't Forget Add FFmpeg to PATH enviroment variables**)
-* Download And Install ImageMagick [`Click Here`](https://imagemagick.org/script/download.php)
-
-```bash
-git clone https://github.com/Chandra-XD/ItsukaChan
-cd ItsukaChan
-npm install
-npm update
-```
-
----------
-
-## Run
-
-```bash
-node .
-```
-
----------
-
-## Arguments `node . [--options] [<session name>]`
-
-### `--session <file name>`
-
-Use another session with another name, default is ```session.data.json```
-
-### `--prefix <prefixes>`
-
-* `prefixes` are seperated by each character
-Set prefix
-
-### `--server`
-
-Used for [heroku](https://heroku.com/) or scan through website
-
-### `--db <json-server-url>`
-
-#### GET
-
-```http
-GET /
-Accept: application/json
-```
-
-#### POST
-
-```http
-POST /
-Content-Type: application/json
-
-{
- data: {}
-}
-```
-
-### `--big-qr`
-
-If small qr unicode doesn't support
-
-### `--img`
-
-Enable image inspector through terminal
-
-### `--test`
-
-**Development** Testing Mode
-
-### `--trace`
+Contoh eval untuk owner:
 
 ```js
-conn.logger.level = 'trace'
+await conn.sendAI(m.chat, 'Halo, ini pesan dengan footer AI', m)
 ```
-
-### `--debug`
 
 ```js
-conn.logger.level = 'debug'
+let msg = await conn.reply(m.chat, 'Loading...', m)
+await conn.editMessage(m.chat, msg.key, 'Selesai ✅')
 ```
 
-## Settings
+## Syarat
 
-Now set using switch [enable.js](https://github.com/Chandra-XD/ItsukaChan/blob/main/plugins/enable.js), among others are
+- Node.js 20 ke atas (teruji di Node 26) dan npm.
+- Git, buat clone repo.
+- ffmpeg dan ImageMagick **opsional**. Tanpa keduanya bot tetap jalan, tapi kirim video dan stiker tertentu bisa tidak bekerja.
+
+## Cara install
+
+```bash
+git clone https://github.com/Chandra-XD/ItsukaChan.git
+cd ItsukaChan
+npm install
+```
+
+## Cara ambil sesi (pairing)
+
+Pairing hanya lewat `connect.js`. Jalankan sekali di awal:
+
+```bash
+node connect.js
+```
+
+1. Masukkan nomor WhatsApp bot saat diminta, format internasional tanpa tanda `+`, contoh `6281234567890`.
+2. Terminal menampilkan pairing code.
+3. Di WhatsApp nomor bot, buka **Perangkat tertaut** → **Tautkan perangkat** → **Tautkan dengan nomor telepon**, lalu masukkan pairing code itu.
+4. Kalau sudah terhubung, hentikan `connect.js` dengan `Ctrl+C`. Sesi tersimpan di folder `session/`.
+
+Jangan bagikan folder `session/` ke siapa pun, isinya sama seperti login WhatsApp kamu.
+
+## Cara run
+
+```bash
+npm start
+```
+
+Bot langsung jalan memakai sesi yang sudah ada. Kalau sesi belum ada, bot akan memberi tahu untuk menjalankan `node connect.js` dulu.
+
+Restart berikutnya tidak perlu pairing ulang: matikan bot, jalankan `npm start` lagi, bot langsung terhubung selama sesi di `session/` masih valid. Pairing ulang hanya perlu kalau sesi dihapus atau perangkat ditautkan dilepas dari WhatsApp.
+
+## Tambah owner
+
+Semua pengaturan ada di `config.js`. **Tidak perlu file `.env`**, jangan bikin `.env` untuk bot ini.
+
+Owner diatur di `global.owner` dengan format `[nomor, nama, isCreator, lid opsional]`:
 
 ```js
-autoread: false, // If true all chats are automatically read
-nyimak: false, // No bot, just print received messages and add users to database
-restrict: false, // Enables restricted plugins (which can lead your number to be banned if used too often)
-self: false, // Activate self mode (Ignores other)
-pconly: false, // If that chat not from private bot, bot will ignore
-gconly: false, // If that chat not from group, bot will ignore
+global.owner = [
+  ['6281234567890', 'Nama Owner', true, '123456789012345@lid'],
+  // contoh owner tambahan, ganti 1/2/3 dengan nomor WhatsApp-nya
+  ['1', '', true],
+  ['2', '', true],
+  ['3', '', true]
+]
 ```
 
----------
+- Nomor ditulis format internasional tanpa `+` dan tanpa spasi.
+- Baris `1`, `2`, `3` itu contoh kosong. Ganti dengan nomor owner tambahan, nama boleh dikosongkan. Owner tambahan juga dapat akses perintah owner termasuk eval.
+- Baris contoh yang belum diganti otomatis diabaikan bot, tidak memberi akses ke siapa pun.
+- LID opsional: WhatsApp sekarang kadang mengirim chat sebagai kode `@lid`, bukan nomor. Kalau owner tidak dikenali bot, isi LID-nya di elemen keempat seperti contoh di atas.
+- Semua entri `global.owner` dicek bot, bukan cuma entri pertama.
 
-</details>
-<details>
- <summary>Sosmed Gwe</summary><br>
+## Struktur folder
 
-[![Instagram Badge](https://img.shields.io/badge/-Instagram-e4405f?style=flat-square&logo=Instagram&logoColor=white)](https://www.instagram.com/pngglajacn)
-[![Facebook Badge](https://img.shields.io/badge/-Facebook-0088cc?style=flat-square&logo=Facebook&logoColor=white)](https://facebook.com/pnggilajacn)
-[![Telegram Badge](https://img.shields.io/badge/-Telegram-0088cc?style=flat-square&logo=Telegram&logoColor=white)](https://t.me/pnggilajacn)
-[![Whatsapp Badge](https://img.shields.io/badge/-Whatsapp-%808080?style=flat-square&logo=Whatsapp&logoColor=white)](https://s.id/pnggilajacn)
-[![Email Badge](https://img.shields.io/badge/Email-3b5998?style=flat-square&logo=email&logoColor=white)](mailto:gk6hxi5@hotmail.com)
-<a href="https://github.com/Chandra-XD"><img src="https://img.shields.io/badge/-GitHub-black?style=flat-square&logo=github" /> 
-<a href="https://komarev.com/ghpvc/?username=ChandraXD307&color=blue&style=flat-square&label=Profile+Views"><img title="Watching" src="https://komarev.com/ghpvc/?username=ChandraXD307&color=green&style=flat-square&label=Profile+View"></a>
-[![Twitter Badge](https://img.shields.io/badge/-Twitter-0088cc?style=flat-square&logo=Twitter&logoColor=white)](https://x.com/@pnggilajacn)
-<a href="https://tiktok.com/@pnggilajacn"><img src="https://img.shields.io/badge/-TikTok-black?style=flat-square&logo=tiktok" /> 
-[![YouTube Badge](https://img.shields.io/badge/-YouTube-e4405f?style=flat-square&logo=YouTube&logoColor=white)](https://youtube.com/@ChandraXD307)
+```text
+ItsukaChan/
+├── config.js      # owner dan pengaturan bot
+├── connect.js     # ambil sesi / pairing, jalankan sekali di awal
+├── index.js       # pintu masuk npm start
+├── main.js        # koneksi WhatsApp dan event
+├── handler.js     # pemroses perintah
+├── server.js      # server web kecil
+├── lib/           # helper kirim pesan, store, converter
+├── plugins/       # semua perintah bot, satu file satu fitur
+├── src/           # aset menu dan gambar
+├── session/       # sesi login WhatsApp, jangan dibagikan
+└── database.json  # data user dan pengaturan, dibuat otomatis
+```
 
-</details>
+Plugin dimuat otomatis dari folder `plugins/`. Menambah fitur cukup buat file baru di sana mengikuti pola plugin yang sudah ada.
 
-<details>
- <summary>Donasi bang</summary>
+## Peringatan banned
 
-- [Saweria](https://saweria.co/pnggilajacn)
-- [Trakteer](https://trakteer.id/pnggilajacn)
-</details>
-<details>
- <summary>Thanks To</summary>
+Mengundang atau mengirim pesan ke nomor di luar kontak, apalagi banyak dan cepat, gampang kena banned WhatsApp. Itu aturan server WhatsApp, berlaku untuk Baileys apa pun.
 
+Biar awet:
 
-#### Thank's To
+- Layani orang yang chat duluan atau menyimpan nomor bot.
+- Kasih jeda antar kiriman, jangan broadcast massal.
+- Jangan undang orang asing ke grup bertubi-tubi.
 
-- Allah SWT
-- Orang Tua
-- [Adiwajshing](https://github.com/adiwajshing)
-- [Nurutomo](https://github.com/Nurutomo)
-- [BochilGaming](https://github.com/BochilGaming)
-- [Ariffb25](https://github.com/ariffb25)
-- All creator bot
-- Dan semua yang selalu mendukung
+Pakai bot ini dengan risiko sendiri. Nomor yang kena banned adalah tanggung jawab pemakai.
 
-## Recode By
-[![Chandra-XD](https://github.com/Chandra-XD.png?size=100)](https://github.com/Chandra-XD)
-</details>
-<img src="https://camo.githubusercontent.com/82291b0fe831bfc6781e07fc5090cbd0a8b912bb8b8d4fec0696c881834f81ac/68747470733a2f2f70726f626f742e6d656469612f394575424971676170492e676966" width="800" height="3">
+## Lisensi
+
+GPL-3.0, lihat [LICENSE](LICENSE).
