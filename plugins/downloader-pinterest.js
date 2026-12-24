@@ -52,16 +52,35 @@ async function extract(rawUrl) {
 }
 
 async function searchPin(query) {
+	// Pinterest menolak request search tanpa cookie sesi dan header
+	// halaman search (403 Invalid Resource Request), jadi ambil
+	// cookie dari homepage dulu lalu kirim header yang sama seperti
+	// browser saat membuka halaman pencarian.
+	const home = await axios.get('https://www.pinterest.com/', {
+		timeout: 30000,
+		headers: { 'user-agent': UA }
+	})
+	const cookie = (home.headers['set-cookie'] || []).map(c => c.split(';')[0]).join('; ')
+	const sourceUrl = `/search/pins/?q=${encodeURIComponent(query)}`
 	const { data } = await axios.get('https://www.pinterest.com/resource/BaseSearchResource/get/', {
 		timeout: 30000,
-		headers: { 'user-agent': UA },
+		headers: {
+			'user-agent': UA,
+			cookie,
+			accept: 'application/json, text/javascript, */*; q=0.01',
+			'x-requested-with': 'XMLHttpRequest',
+			'x-pinterest-appstate': 'active',
+			'x-pinterest-source-url': sourceUrl,
+			'x-pinterest-pws-handler': 'www/search/[scope].js',
+			referer: `https://www.pinterest.com${sourceUrl}`
+		},
 		params: {
-			source_url: `/search/pins/?q=${query}`,
+			source_url: sourceUrl,
 			data: JSON.stringify({ options: { isPrefetch: false, query, scope: 'pins', no_fetch_context_on_resource: false }, context: {} }),
 			_: Date.now()
 		}
 	})
-	const results = data?.resource_response?.data?.results || []
+	const results = (data?.resource_response?.data?.results || []).filter(r => r?.images?.orig?.url)
 	if (!results.length) throw `Query "${query}" not found :/`
 	return results[~~(Math.random() * results.length)].images.orig.url
 }
