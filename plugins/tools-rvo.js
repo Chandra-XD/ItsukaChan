@@ -1,507 +1,663 @@
 import fs from 'fs'
 import path from 'path'
+import crypto from 'crypto'
 import { fileURLToPath } from 'url'
+import { jidForms } from '../lib/lid.js'
 
-let { downloadContentFromMessage } = await import('@whiskeysockets/baileys')
+let baileys = await import('@whiskeysockets/baileys')
+let { downloadContentFromMessage, downloadMediaMessage, proto } = baileys
 
-// Buka pesan view once yang di-reply lalu kirim ulang sebagai media biasa.
+// .rvo — buka media sekali lihat yang di-reply, kirim ulang biasa.
 //
-// Masalah di pemakaian asli: WhatsApp mengutip view once sebagai
-// imageMessage/videoMessage polos TANPA url, directPath, dan mediaKey,
-// jadi quoted-nya sendiri tidak bisa di-download. Pesan aslinya juga
-// belum tentu ada di store (mis. dikirim sebelum bot nyala, atau gagal
-// dekripsi CIPHERTEXT). Makanya media view once ditangkap dan
-// di-download begitu pesan masuk, disimpan di cache berdasarkan id
-// pesan, lalu .rvo tinggal mengambil dari cache itu.
+// Kenapa ribet: kutipan (quoted) view once dari WhatsApp datang
+// sebagai media polos tanpa url/directPath/mediaKey, jadi yang bisa
+// dibuka cuma salinan pesan aslinya. Salinan itu harus ditangkap
+// sebelum lapisan di atasnya membuang bungkus viewOnce-nya, makanya
+// plugin ini:
+//   1. menyalin hasil decode proto mentah begitu pesan dibaca,
+//   2. mengarsipkan media berkunci berdasarkan id pesan, sidik berkas
+//      (fileSha256), dan sidik thumbnail-nya,
+//   3. saat .rvo dipanggil, mencari arsip itu lalu menyisir store
+//      bot memakai semua bentuk JID pengirim/chat (LID dan PN),
+//   4. mengunduh dari arsip; hasil unduhan disimpan ke disk
+//      (tmp/rvo-cache) supaya tetap bisa sesudah bot restart.
 //
-// Tangkapannya tidak boleh cuma mengandalkan handler.all: handler
-// utama hanya memproses pesan TERAKHIR di tiap batch messages.upsert
-// dan berhenti sebelum loop plugin untuk pesan isBaileys, mode self,
-// broadcast, dan chat/user yang dibanned. View once yang datang
-// bareng pesan lain atau kena salah satu gerbang itu tidak akan
-// pernah sampai ke handler.all. Makanya plugin ini juga memasang
-// listener sendiri langsung ke event socket (messages.upsert semua
-// isi batch + messages.update untuk hasil dekripsi ulang), dan
-// handler.all tinggal jadi jalur cadangan.
-//
-// Cache disimpan di globalThis supaya tidak hilang saat plugin
-// hot-reload. Jalur lama (cari di store + quoted) tetap jadi fallback.
-const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage']
-const MAX_CACHE = 30
-const MAX_BYTES = 50 * 1024 * 1024
-const MAX_AGE = 6 * 60 * 60 * 1000
-if (!globalThis.__rvoViewOnceCache) globalThis.__rvoViewOnceCache = new Map()
-const cache = globalThis.__rvoViewOnceCache
+// Ide snapshot proto + arsip sidik berkas terinspirasi dari plugin
+// read-view-once karya Nimzz; implementasi di sini ditulis ulang
+// untuk arsitektur ItsukaChan, bukan salinan kodenya. Patch-nya
+// sengaja hanya di decode pesan: tidak mengubah payload klien dan
+// tidak memaksa reconnect, supaya koneksi utama tidak terganggu.
 
-// Cache di memori saja hilang setiap bot restart, dan bot ini sering
-// restart. Tangkapan yang sudah ter-download disimpan juga ke disk
-// (tmp/rvo-cache) supaya .rvo tetap bisa sesudah restart, selama
-// view once-nya memang sempat tertangkap saat masuk.
-const CACHE_DIR = path.join(
+const JENIS_MEDIA = {
+  imageMessage: 'image',
+  videoMessage: 'video',
+  ptvMessage: 'video',
+  audioMessage: 'audio',
+  stickerMessage: 'sticker',
+  documentMessage: 'document'
+}
+const BUNGKUS_SEKALI_LIHAT = [
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension'
+]
+const BUNGKUS_LAIN = [
+  'ephemeralMessage',
+  'deviceSentMessage',
+  'documentWithCaptionMessage',
+  'editedMessage',
+  'associatedChildMessage'
+]
+const MAKS_ARSIP = 300
+const MAKS_TERTUNDA = 200
+const MAKS_BYTE = 50 * 1024 * 1024
+const MAKS_UMUR = 6 * 60 * 60 * 1000
+const TANDA_SALINAN = Symbol.for('itsuka.vo.salin')
+
+// Arsip di globalThis supaya hot-reload plugin tidak mengosongkannya.
+if (!globalThis.__itsukaVoArsip) {
+  globalThis.__itsukaVoArsip = {
+    perId: new Map(),
+    perSidik: new Map(),
+    perThumb: new Map(),
+    terakhir: [],
+    tertunda: []
+  }
+}
+const arsip = globalThis.__itsukaVoArsip
+
+const DIR_CACHE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'tmp',
   'rvo-cache'
 )
-function cacheFile(id, ext) {
-  return path.join(CACHE_DIR, String(id).replace(/[^A-Za-z0-9_-]/g, '_') + ext)
-}
-function saveEntry(entry) {
+const berkasCache = (id, ext) =>
+  path.join(DIR_CACHE, String(id).replace(/[^A-Za-z0-9_-]/g, '_') + ext)
+
+function simpanKeDisk(rekaman) {
   try {
-    if (!entry?.buffer?.length) return
-    fs.mkdirSync(CACHE_DIR, { recursive: true })
-    const { buffer, media, ...meta } = entry
-    fs.writeFileSync(cacheFile(entry.id, '.bin'), buffer)
-    fs.writeFileSync(cacheFile(entry.id, '.json'), JSON.stringify(meta))
+    if (!rekaman?.id || !rekaman.buffer?.length) return
+    fs.mkdirSync(DIR_CACHE, { recursive: true })
+    const { buffer, body, key, ...meta } = rekaman
+    fs.writeFileSync(berkasCache(rekaman.id, '.bin'), buffer)
+    fs.writeFileSync(berkasCache(rekaman.id, '.json'), JSON.stringify(meta))
   } catch (e) {
     console.log('[rvo] simpan cache gagal', e?.message || e)
   }
 }
-function deleteEntryFiles(id) {
+function hapusDariDisk(id) {
   try {
-    fs.rmSync(cacheFile(id, '.bin'), { force: true })
-    fs.rmSync(cacheFile(id, '.json'), { force: true })
+    fs.rmSync(berkasCache(id, '.bin'), { force: true })
+    fs.rmSync(berkasCache(id, '.json'), { force: true })
   } catch {}
 }
-function loadCacheFromDisk() {
+function muatDariDisk() {
   try {
-    if (!fs.existsSync(CACHE_DIR)) return
-    let loaded = 0
-    for (const name of fs.readdirSync(CACHE_DIR)) {
-      if (!name.endsWith('.json')) continue
+    if (!fs.existsSync(DIR_CACHE)) return
+    let jumlah = 0
+    for (const nama of fs.readdirSync(DIR_CACHE)) {
+      if (!nama.endsWith('.json')) continue
       try {
-        const meta = JSON.parse(
-          fs.readFileSync(path.join(CACHE_DIR, name), 'utf8')
-        )
-        if (!meta?.id || cache.has(meta.id)) continue
-        if (Date.now() - (meta.ts || 0) > MAX_AGE) {
-          deleteEntryFiles(meta.id)
+        const meta = JSON.parse(fs.readFileSync(path.join(DIR_CACHE, nama), 'utf8'))
+        if (!meta?.id || arsip.perId.has(meta.id)) continue
+        if (Date.now() - (meta.ts || 0) > MAKS_UMUR) {
+          hapusDariDisk(meta.id)
           continue
         }
-        const buffer = fs.readFileSync(cacheFile(meta.id, '.bin'))
+        const buffer = fs.readFileSync(berkasCache(meta.id, '.bin'))
         if (!buffer.length) continue
-        cache.set(meta.id, { ...meta, media: null, buffer })
-        loaded++
+        arsip.perId.set(meta.id, { ...meta, body: null, key: null, buffer })
+        jumlah++
       } catch {}
     }
-    if (loaded) console.log('[rvo] cache dimuat dari disk:', loaded)
+    if (jumlah) console.log('[rvo] cache dimuat dari disk:', jumlah)
   } catch (e) {
     console.log('[rvo] muat cache gagal', e?.message || e)
   }
 }
-loadCacheFromDisk()
+muatDariDisk()
 
-let handler = async (m, { conn }) => {
-  ensureListener(conn)
-  // Sama seperti readviewonce sitara: wajib reply media
-  // audio/gambar/video, lalu pastikan media itu view once.
-  if (!m.quoted) throw 'Reply pesan view once-nya dulu ya.'
-  trimCache()
+// ---------- util bentuk data ----------
 
-  const quotedId = m.quoted.id
-  let cached = quotedId ? cache.get(quotedId) : null
-  const quotedMsgType = m.quoted?.mtype
-  const rawContent =
-    m.quoted?.[quotedMsgType] || m.quoted?.message?.[quotedMsgType] || m.quoted
-  const rawQuoted = m.msg?.contextInfo?.quotedMessage
-  const isViewOnce = Boolean(
-    rawContent?.viewOnce ||
-      m.quoted?.viewOnce ||
-      m.quoted?.message?.viewOnceMessage ||
-      m.quoted?.message?.viewOnceMessageV2 ||
-      m.quoted?.message?.viewOnceMessageV2Extension ||
-      rawQuoted?.viewOnceMessage ||
-      rawQuoted?.viewOnceMessageV2 ||
-      rawQuoted?.viewOnceMessageV2Extension ||
-      // Quoted WhatsApp kadang polos tanpa flag viewOnce sama sekali;
-      // kalau id-nya ada di cache tangkapan, itu bukti view once.
-      cached
-  )
-  const quotedType = MEDIA_TYPES.includes(quotedMsgType)
-    ? quotedMsgType
-    : cached?.type ||
-      collectMedia(rawQuoted || m.quoted?.message || {})[0]?.type ||
-      null
-  if (!quotedType) {
-    throw 'Reply pesan view once (audio/gambar/video) dulu ya.'
+function jadiBuffer(nilai) {
+  if (!nilai) return null
+  if (Buffer.isBuffer(nilai)) return nilai
+  if (nilai instanceof Uint8Array) return Buffer.from(nilai)
+  if (typeof nilai === 'string') {
+    try {
+      return Buffer.from(nilai, 'base64')
+    } catch {
+      return null
+    }
   }
-  if (!isViewOnce) {
-    // Flag-nya bisa hilang di quoted, jadi jangan langsung ditolak:
-    // pesan aslinya di store masih mungkin view once. Penolakan
-    // final dilakukan di bawah kalau memang bukan view once.
-    console.log('[rvo] flag viewOnce tidak ada di quoted, cek store/cache')
-  }
-  // Cadangan kalau stanzaId quoted tidak cocok dengan id cache:
-  // view once terakhir di chat yang sama, tipe sama, masih baru.
-  if (!cached && isViewOnce) {
-    cached = latestInChat(m.chat, quotedType)
-    if (cached)
-      console.log(
-        '[rvo] cache id tidak cocok, pakai view once terakhir di chat ini id=',
-        cached.id,
-        'quotedId=',
-        quotedId
+  if (nilai?.type === 'Buffer' && Array.isArray(nilai.data))
+    return Buffer.from(nilai.data)
+  if (Array.isArray(nilai)) return Buffer.from(nilai)
+  if (typeof nilai === 'object') {
+    const kunci = Object.keys(nilai)
+    if (kunci.length && kunci.every((k) => /^\d+$/.test(k)))
+      return Buffer.from(
+        kunci.sort((a, b) => a - b).map((k) => Number(nilai[k]))
       )
   }
-  if (cached?.buffer?.length) {
-    console.log(
-      '[rvo] quotedType=',
-      m.quoted.mtype || '-',
-      'mediaType=',
-      cached.type,
-      'sumber= cache'
-    )
-    return sendMedia(conn, m, cached.type, cached.buffer, {
-      ...cached,
-      caption: m.quoted?.text || cached.caption || ''
-    })
-  }
-
-  const { media, type, source, debug } = await findViewOnceMedia(m, conn)
-  console.log(
-    '[rvo] quotedType=',
-    m.quoted.mtype || '-',
-    'quotedKeys=',
-    Object.keys(m.quoted || {}).join(',') || '-',
-    'mediaType=',
-    type || '-',
-    'sumber=',
-    source || '-',
-    'cache=',
-    !!cached,
-    'cacheSize=',
-    cache.size,
-    'quotedId=',
-    quotedId || '-',
-    debug
-  )
-  const target =
-    media || (cached?.media ? reviveBuffers(cached.media) : null)
-  const targetType = type || cached?.type
-  if (!target || !targetType) {
-    if (!isViewOnce) throw 'Reply pesan view once-nya dulu ya.'
-    throw 'Medianya sudah tidak ada di bot, jadi tidak bisa dibuka. Kirim ulang view once-nya, lalu reply pakai .rvo ya.'
-  }
-
-  const buffer = await downloadMedia(conn, target, targetType).catch(
-    () => null
-  )
-  if (!buffer?.length) throw 'Gagal mengunduh media sekali lihat.'
-  return sendMedia(conn, m, targetType, buffer, {
-    caption: m.quoted?.text || target.caption || cached?.caption || ''
-  })
+  return null
 }
-handler.help = ['rvo']
-handler.tags = ['tools']
-handler.command = /^(readviewonce|rvo|retrieve)$/i
 
-// Tangkap view once begitu masuk, sebelum dikutip WhatsApp jadi polos.
-// Jalur utama: listener event socket sendiri, dipasang sekali per
-// koneksi (guard di globalThis supaya hot-reload tidak dobel).
-const LISTENER_VERSION = 3
-function ensureListener(conn) {
-  try {
-    if (!conn?.ev?.on) return
-    if (
-      globalThis.__rvoListenerConn === conn &&
-      globalThis.__rvoListenerVersion === LISTENER_VERSION
-    )
-      return
-    // Lepas listener versi lama (hot-reload) supaya tidak dobel.
-    const old = globalThis.__rvoListenerFns
-    if (old && globalThis.__rvoListenerConn?.ev?.off) {
-      globalThis.__rvoListenerConn.ev.off('messages.upsert', old.upsert)
-      globalThis.__rvoListenerConn.ev.off('messages.update', old.update)
-      if (old.history)
-        globalThis.__rvoListenerConn.ev.off('messaging-history.set', old.history)
+function salinDalam(nilai, dalam = 0) {
+  if (!nilai || typeof nilai !== 'object' || dalam > 12) return nilai
+  if (Buffer.isBuffer(nilai) || nilai instanceof Uint8Array)
+    return Buffer.from(nilai)
+  if (Array.isArray(nilai)) return nilai.map((v) => salinDalam(v, dalam + 1))
+  const hasil = {}
+  for (const k of Object.keys(nilai)) {
+    if (k.startsWith('$')) continue
+    hasil[k] = salinDalam(nilai[k], dalam + 1)
+  }
+  return hasil
+}
+
+const sidikBerkas = (body) => {
+  const buf = jadiBuffer(body?.fileSha256)
+  return buf?.length ? buf.toString('hex') : ''
+}
+const sidikThumb = (body) => {
+  const buf = jadiBuffer(body?.jpegThumbnail)
+  return buf?.length
+    ? crypto.createHash('sha1').update(buf).digest('hex')
+    : ''
+}
+
+// Kupas bungkus pesan sampai ketemu isi medianya. Mengembalikan tipe
+// proto, isi media, apakah ini sekali lihat, dan apakah kuncinya
+// cukup buat mengunduh (mediaKey + directPath/url).
+function kupasBungkus(pesan) {
+  let simpul = pesan?.[TANDA_SALINAN] || pesan
+  let sekaliLihat = false
+  for (let langkah = 0; simpul && typeof simpul === 'object' && langkah < 10; langkah++) {
+    const kunciVo = BUNGKUS_SEKALI_LIHAT.find((k) => simpul[k]?.message)
+    if (kunciVo) {
+      sekaliLihat = true
+      simpul = simpul[kunciVo].message
+      continue
     }
-    const fns = {
-      upsert: ({ messages } = {}) => {
-        for (const raw of messages || []) captureMessage(conn, raw)
-      },
-      // Pesan yang awalnya gagal dekripsi (CIPHERTEXT) kadang baru
-      // utuh lewat messages.update setelah dekripsi ulang berhasil.
-      update: (updates) => {
-        for (const u of updates || []) {
-          if (u?.update?.message)
-            captureMessage(conn, { key: u.key, message: u.update.message })
+    const kunciLain = BUNGKUS_LAIN.find((k) => simpul[k]?.message)
+    if (kunciLain) {
+      simpul = simpul[kunciLain].message
+      continue
+    }
+    break
+  }
+  if (!simpul || typeof simpul !== 'object')
+    return { tipe: null, body: null, sekaliLihat, siapUnduh: false }
+  const tipe =
+    Object.keys(simpul).find(
+      (k) => k in JENIS_MEDIA || k === 'extendedTextMessage' || k === 'conversation'
+    ) || null
+  const body = tipe ? simpul[tipe] : null
+  if (body && typeof body === 'object' && body.viewOnce) sekaliLihat = true
+  const siapUnduh = Boolean(
+    body &&
+      typeof body === 'object' &&
+      jadiBuffer(body.mediaKey)?.length &&
+      (body.directPath || body.url)
+  )
+  return { tipe, body, sekaliLihat, siapUnduh, simpul }
+}
+
+// Cek cepat: ada jejak bungkus sekali lihat / media berkunci di
+// dekat permukaan? Dipakai di jalur decode yang panas supaya pesan
+// teks biasa tidak ikut disalin.
+function adaJejak(pesan, dalam = 0) {
+  if (!pesan || typeof pesan !== 'object' || dalam > 3) return false
+  for (const k of Object.keys(pesan)) {
+    if (BUNGKUS_SEKALI_LIHAT.includes(k)) return true
+    if (k in JENIS_MEDIA && pesan[k]?.viewOnce) return true
+    if (BUNGKUS_LAIN.includes(k) && adaJejak(pesan[k]?.message, dalam + 1))
+      return true
+  }
+  return false
+}
+
+// ---------- arsip ----------
+
+function pangkasArsip() {
+  const sekarang = Date.now()
+  for (const [id, rekaman] of arsip.perId) {
+    if (sekarang - (rekaman.ts || 0) > MAKS_UMUR) {
+      arsip.perId.delete(id)
+      hapusDariDisk(id)
+    }
+  }
+  while (arsip.perId.size > MAKS_ARSIP) {
+    const id = arsip.perId.keys().next().value
+    arsip.perId.delete(id)
+    hapusDariDisk(id)
+  }
+  for (const peta of [arsip.perSidik, arsip.perThumb]) {
+    while (peta.size > MAKS_ARSIP) peta.delete(peta.keys().next().value)
+  }
+  while (arsip.terakhir.length > MAKS_ARSIP) arsip.terakhir.shift()
+  arsip.tertunda = arsip.tertunda.filter(
+    (r) => sekarang - (r.ts || 0) < 30 * 60 * 1000
+  )
+  while (arsip.tertunda.length > MAKS_TERTUNDA) arsip.tertunda.shift()
+}
+
+// Catat satu pesan ke arsip. Rekaman lama yang sudah berkunci tidak
+// ditimpa salinan yang lebih miskin (mis. hasil rekonstruksi quoted).
+function catatArsip({ id = null, key = null, chat = '', pesan }) {
+  if (!pesan || typeof pesan !== 'object') return null
+  const sumber = pesan[TANDA_SALINAN] || pesan
+  const { tipe, body, sekaliLihat, siapUnduh } = kupasBungkus(sumber)
+  if (!tipe || !(tipe in JENIS_MEDIA)) return null
+  if (!sekaliLihat && !siapUnduh) return null
+
+  const lama = id ? arsip.perId.get(id) : null
+  if (lama?.body && jadiBuffer(lama.body.mediaKey)?.length && !siapUnduh)
+    return lama
+
+  const rekaman = lama || {}
+  Object.assign(rekaman, {
+    id: id || rekaman.id || null,
+    key: key ? salinDalam(key) : rekaman.key || null,
+    chat: chat || key?.remoteJid || rekaman.chat || '',
+    type: tipe,
+    caption: body?.caption || rekaman.caption || '',
+    mimetype: body?.mimetype || rekaman.mimetype,
+    fileName: body?.fileName || rekaman.fileName,
+    ptt: Boolean(body?.ptt ?? rekaman.ptt),
+    sekaliLihat: sekaliLihat || Boolean(rekaman.sekaliLihat),
+    body: siapUnduh || !rekaman.body ? salinDalam(body) : rekaman.body,
+    buffer: rekaman.buffer || null,
+    ts: rekaman.ts || Date.now()
+  })
+  if (rekaman.id) arsip.perId.set(rekaman.id, rekaman)
+  const sidik = sidikBerkas(rekaman.body)
+  if (sidik) arsip.perSidik.set(sidik, rekaman)
+  const thumb = sidikThumb(rekaman.body)
+  if (thumb) arsip.perThumb.set(thumb, rekaman)
+  if (siapUnduh && !arsip.terakhir.includes(rekaman))
+    arsip.terakhir.push(rekaman)
+  pangkasArsip()
+  return rekaman
+}
+
+// Salinan decode yang belum punya id pesan: parkir dulu, nanti
+// dicocokkan ke pesan masuknya lewat sidik berkas/thumbnail.
+function parkirSalinan(pesanMentah) {
+  const rekaman = catatArsip({ pesan: pesanMentah })
+  if (!rekaman || rekaman.id) return rekaman
+  if (!arsip.tertunda.includes(rekaman)) arsip.tertunda.push(rekaman)
+  return rekaman
+}
+
+function ambilTertunda(body) {
+  const sidik = sidikBerkas(body)
+  if (sidik && arsip.perSidik.has(sidik)) return arsip.perSidik.get(sidik)
+  const thumb = sidikThumb(body)
+  if (thumb && arsip.perThumb.has(thumb)) return arsip.perThumb.get(thumb)
+  return null
+}
+
+// ---------- snapshot proto ----------
+
+// Satu-satunya patch global: sesudah proto.Message.decode, kalau
+// hasilnya media sekali lihat, simpan salinan dalamnya dan tempelkan
+// ke objek hasil decode sebagai properti tak terenumerasi. Lapisan
+// di atasnya boleh membuang bungkusnya; salinan kita tetap utuh.
+// Kegagalan di sini tidak boleh mengganggu decode aslinya.
+function pasangSnapshotProto() {
+  try {
+    const Pesan = proto?.Message
+    if (!Pesan || typeof Pesan.decode !== 'function') return
+    if (globalThis.__itsukaVoDecodeAsli) return
+    const decodeAsli = Pesan.decode
+    globalThis.__itsukaVoDecodeAsli = decodeAsli
+    Pesan.decode = function (...args) {
+      const hasil = decodeAsli.apply(this, args)
+      try {
+        if (hasil && adaJejak(hasil)) {
+          const salinan = salinDalam(hasil)
+          Object.defineProperty(hasil, TANDA_SALINAN, {
+            value: salinan,
+            enumerable: false,
+            configurable: true
+          })
+          parkirSalinan(salinan)
         }
-      },
-      // Sinkronisasi riwayat sesudah reconnect kadang membawa pesan
-      // yang terlewat saat bot mati; tangkap juga dari sini.
-      history: ({ messages } = {}) => {
-        for (const raw of messages || []) captureMessage(conn, raw)
+      } catch {}
+      return hasil
+    }
+    console.log('[rvo] snapshot proto terpasang')
+  } catch (e) {
+    console.log('[rvo] pasang snapshot gagal', e?.message || e)
+  }
+}
+pasangSnapshotProto()
+
+// ---------- unduh ----------
+
+function rapikanBody(body) {
+  const hasil = { ...body }
+  for (const k of ['mediaKey', 'fileEncSha256', 'fileSha256', 'jpegThumbnail']) {
+    const buf = jadiBuffer(hasil[k])
+    if (buf) hasil[k] = buf
+  }
+  return hasil
+}
+
+async function unduhSekali(conn, rekaman) {
+  const jenis = JENIS_MEDIA[rekaman.type]
+  const tipeProto = rekaman.type === 'ptvMessage' ? 'videoMessage' : rekaman.type
+  const body = rapikanBody(rekaman.body)
+  if (body.directPath || body.url) {
+    try {
+      const aliran = await downloadContentFromMessage(body, jenis)
+      const potongan = []
+      for await (const c of aliran) potongan.push(c)
+      const buffer = Buffer.concat(potongan)
+      if (buffer.length) return buffer
+    } catch {}
+  }
+  // Jalur kedua: downloadMediaMessage dengan pesan sintetis, sekalian
+  // minta unggah ulang kalau directPath-nya sudah basi/kosong.
+  const pesanSintetis = {
+    key: rekaman.key || { remoteJid: rekaman.chat, id: rekaman.id, fromMe: false },
+    message: { [tipeProto]: body }
+  }
+  const buffer = await downloadMediaMessage(pesanSintetis, 'buffer', {}, {
+    reuploadRequest: conn?.updateMediaMessage?.bind(conn)
+  }).catch(() => null)
+  if (buffer?.length) return buffer
+  if (typeof conn?.updateMediaMessage === 'function' && rekaman.key?.id) {
+    const segar = await conn.updateMediaMessage(pesanSintetis).catch(() => null)
+    const bodySegar = segar?.message?.[tipeProto]
+    if (bodySegar) {
+      rekaman.body = rapikanBody(bodySegar)
+      return unduhSekali(conn, { ...rekaman, key: null })
+    }
+  }
+  return null
+}
+
+async function pastikanBuffer(conn, rekaman) {
+  if (rekaman.buffer?.length) return rekaman.buffer
+  if (!rekaman.body) return null
+  const ukuran = Number(
+    rekaman.body.fileLength?.toString?.() || rekaman.body.fileLength || 0
+  )
+  if (ukuran > MAKS_BYTE) return null
+  rekaman.buffer = await unduhSekali(conn, rekaman).catch(() => null)
+  if (rekaman.buffer?.length) simpanKeDisk(rekaman)
+  return rekaman.buffer
+}
+
+// ---------- tangkap pesan masuk ----------
+
+async function tangkapPesan(conn, mentah) {
+  try {
+    const id = mentah?.key?.id || mentah?.id
+    const chat = mentah?.key?.remoteJid || mentah?.chat || ''
+    if (!mentah?.message || !id) return
+    let rekaman = catatArsip({ id, key: mentah.key, chat, pesan: mentah.message })
+    if (!rekaman?.body) {
+      // Pesan masuknya sudah ditelanjangi: cocokkan ke salinan
+      // tertunda lewat sidik berkas/thumbnail isi quoted-nya.
+      const { body } = kupasBungkus(mentah.message)
+      const tertunda = body ? ambilTertunda(body) : null
+      if (tertunda) {
+        rekaman = catatArsip({
+          id,
+          key: mentah.key,
+          chat,
+          pesan: { [tertunda.type]: tertunda.body }
+        })
+        if (rekaman) rekaman.sekaliLihat = true
       }
     }
-    conn.ev.on('messages.upsert', fns.upsert)
-    conn.ev.on('messages.update', fns.update)
-    conn.ev.on('messaging-history.set', fns.history)
-    globalThis.__rvoListenerConn = conn
-    globalThis.__rvoListenerVersion = LISTENER_VERSION
-    globalThis.__rvoListenerFns = fns
-    console.log('[rvo] listener tangkap view once terpasang')
-  } catch (e) {
-    console.log('[rvo] pasang listener gagal', e?.message || e)
-  }
-}
-
-async function captureMessage(conn, raw) {
-  try {
-    const id = raw?.key?.id || raw?.id
-    const chat = raw?.key?.remoteJid || raw?.chat || ''
-    if (!raw?.message || !id || cache.has(id)) return
-    const medias = collectMedia(raw.message)
-    if (medias.length)
-      console.log(
-        '[rvo] media masuk',
-        medias.map((c) => c.type + (c.viewOnce ? ':viewOnce' : '')).join(','),
-        'id=',
-        id,
-        'chat=',
-        chat
-      )
-    const found = medias.find(
-      (c) => c.viewOnce && (c.media.url || c.media.directPath)
-    )
-    if (!found) return
-    const { media, type } = found
-    const entry = {
-      id,
-      chat,
-      type,
-      caption: media.caption || '',
-      mimetype: media.mimetype,
-      ptt: !!media.ptt,
-      media: reviveBuffers(media),
-      buffer: null,
-      ts: Date.now()
-    }
-    cache.set(id, entry)
-    trimCache()
-    console.log('[rvo] tangkap view once', type, 'id=', id, 'chat=', chat)
-    const size = Number(media.fileLength?.toString?.() || media.fileLength || 0)
-    if (!size || size <= MAX_BYTES) {
-      entry.buffer = await downloadMedia(conn, entry.media, type).catch(
-        () => null
-      )
-      console.log('[rvo] tangkap selesai buffer=', entry.buffer?.length || 0)
-      saveEntry(entry)
-    }
+    if (!rekaman?.sekaliLihat) return
+    console.log('[rvo] tangkap sekali lihat', rekaman.type, 'id=', id, 'chat=', chat)
+    const buffer = await pastikanBuffer(conn, rekaman)
+    console.log('[rvo] tangkap selesai buffer=', buffer?.length || 0)
   } catch (e) {
     console.log('[rvo] tangkap gagal', e?.message || e)
   }
 }
 
-function latestInChat(chat, type) {
-  let best = null
-  for (const entry of cache.values()) {
-    if (entry.chat !== chat) continue
-    if (type && entry.type !== type) continue
-    if (Date.now() - (entry.ts || 0) > 15 * 60 * 1000) continue
-    if (!best || entry.ts > best.ts) best = entry
-  }
-  return best
-}
-
-// Cadangan kalau listener belum terpasang (mis. plugin baru
-// hot-reload dan belum ada pesan yang lewat).
-handler.all = async function (m) {
-  ensureListener(this)
-  return captureMessage(this, m)
-}
-export default handler
-
-// Pasang listener sejak plugin dimuat kalau koneksinya sudah ada,
-// supaya view once pertama setelah hot-reload pun ketangkap.
-// Kalau koneksi diganti (reconnect), handler.all memasangnya ulang.
-ensureListener(globalThis.conn)
-// Reconnect mengganti objek conn, listener lama ikut mati bersamanya.
-// Cek berkala supaya listener selalu terpasang di conn yang aktif,
-// bukan menunggu ada pesan yang lolos gerbang handler dulu.
-if (!globalThis.__rvoListenerTimer) {
-  globalThis.__rvoListenerTimer = setInterval(
-    () => ensureListener(globalThis.conn),
-    15000
-  )
-  globalThis.__rvoListenerTimer.unref?.()
-}
-
-function trimCache() {
-  const now = Date.now()
-  for (const [id, entry] of cache) {
-    if (now - (entry.ts || 0) > MAX_AGE) {
-      cache.delete(id)
-      deleteEntryFiles(id)
-    }
-  }
-  while (cache.size > MAX_CACHE) {
-    const id = cache.keys().next().value
-    cache.delete(id)
-    deleteEntryFiles(id)
-  }
-}
-
-async function downloadMedia(conn, media, type) {
-  const kind = type.replace(/Message$/, '')
-  if (conn?.downloadM) {
-    const buffer = await conn.downloadM(media, kind).catch(() => null)
-    if (buffer?.length) return buffer
-  }
-  const stream = await downloadContentFromMessage(media, kind)
-  let buffer = Buffer.from([])
-  for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk])
-  return buffer
-}
-
-function sendMedia(conn, m, type, buffer, { caption, mimetype, ptt } = {}) {
-  if (type === 'imageMessage') {
-    return conn.sendMessage(
-      m.chat,
-      { image: buffer, caption: caption || '' },
-      { quoted: m }
-    )
-  }
-  if (type === 'videoMessage') {
-    return conn.sendMessage(
-      m.chat,
-      { video: buffer, caption: caption || '' },
-      { quoted: m }
-    )
-  }
-  return conn.sendMessage(
-    m.chat,
-    {
-      audio: buffer,
-      mimetype: 'audio/mpeg'
-    },
-    { quoted: m }
-  )
-}
-
-async function findViewOnceMedia(m, conn) {
-  const quoted = m.quoted
-  const sources = []
-
-  if (quoted?.id) {
-    const originals = originalMessages(conn, quoted.id)
-    // Store bawaan fork punya loadMessage(jid, id) async.
-    for (const jid of [m.chat, quoted.chat]) {
-      try {
-        const found = await conn?.inMemoryStore?.loadMessage?.(jid, quoted.id)
-        if (found) originals.push(found)
-      } catch {}
-    }
-    for (const original of originals) {
-      if (original?.message) sources.push(['pesan asli', original.message])
-    }
-  }
-  const rawQuoted = m.msg?.contextInfo?.quotedMessage
-  if (rawQuoted) sources.push(['quoted', rawQuoted])
+const VERSI_LISTENER = 4
+function pasangListener(conn) {
   try {
-    if (quoted?.vM?.message) sources.push(['quoted', quoted.vM.message])
-  } catch {}
-  try {
-    if (quoted?.mediaMessage) sources.push(['quoted', quoted.mediaMessage])
-  } catch {}
-  // Quoted-nya sendiri bisa berupa isi media polos (imageMessage dsb).
-  if (quoted && MEDIA_TYPES.includes(quoted.mtype)) {
-    sources.push(['quoted', { [quoted.mtype]: quoted }])
-  }
-
-  let candidates = 0
-  for (const [source, src] of sources) {
-    for (const cand of collectMedia(src)) {
-      if (!(cand.media.url || cand.media.directPath)) continue
-      candidates++
-      if (!cand.viewOnce) continue
-      return {
-        media: reviveBuffers(cand.media),
-        type: cand.type,
-        source,
-        debug: `kandidat=${candidates}`
+    if (!conn?.ev?.on) return
+    if (
+      globalThis.__rvoListenerConn === conn &&
+      globalThis.__rvoListenerVersion === VERSI_LISTENER
+    )
+      return
+    const lama = globalThis.__rvoListenerFns
+    if (lama && globalThis.__rvoListenerConn?.ev?.off) {
+      globalThis.__rvoListenerConn.ev.off('messages.upsert', lama.upsert)
+      globalThis.__rvoListenerConn.ev.off('messages.update', lama.update)
+      if (lama.history)
+        globalThis.__rvoListenerConn.ev.off('messaging-history.set', lama.history)
+    }
+    const fns = {
+      upsert: ({ messages } = {}) => {
+        for (const mentah of messages || []) tangkapPesan(conn, mentah)
+      },
+      update: (updates) => {
+        for (const u of updates || []) {
+          if (u?.update?.message)
+            tangkapPesan(conn, { key: u.key, message: u.update.message })
+        }
+      },
+      history: ({ messages } = {}) => {
+        for (const mentah of messages || []) tangkapPesan(conn, mentah)
       }
     }
-  }
-  return {
-    media: null,
-    type: null,
-    source: null,
-    debug: `kandidat=${candidates} sumber=${sources.length}`
+    // prepend supaya kita membaca pesan sebelum handler lain
+    // sempat mengubahnya; kalau tidak didukung, listener biasa.
+    const pasang = conn.ev.prependListener
+      ? conn.ev.prependListener.bind(conn.ev)
+      : conn.ev.on.bind(conn.ev)
+    pasang('messages.upsert', fns.upsert)
+    pasang('messages.update', fns.update)
+    pasang('messaging-history.set', fns.history)
+    globalThis.__rvoListenerConn = conn
+    globalThis.__rvoListenerVersion = VERSI_LISTENER
+    globalThis.__rvoListenerFns = fns
+    console.log('[rvo] listener tangkap sekali lihat terpasang')
+  } catch (e) {
+    console.log('[rvo] pasang listener gagal', e?.message || e)
   }
 }
 
-// Semua kandidat pesan asli dengan id itu dari store bot. Store bisa
-// menyimpan salinan hasil rekonstruksi quoted di samping pesan aslinya,
-// jadi kembalikan semuanya dan biar pemanggil memilih yang berisi media.
-function originalMessages(conn, id) {
-  const out = []
+// ---------- cari pesan asli di store, lintas bentuk JID ----------
+
+async function bentukJidSemua(conn, daftar) {
+  const hasil = new Set()
+  for (const jid of daftar) {
+    if (!jid || typeof jid !== 'string') continue
+    hasil.add(jid.replace(/:\d+@/, '@'))
+    try {
+      for (const bentuk of await jidForms(conn, jid)) hasil.add(bentuk)
+    } catch {}
+  }
+  return [...hasil]
+}
+
+async function sisirStore(conn, id, jidDaftar) {
+  const ketemu = []
+  const mem = conn?.inMemoryStore
+  for (const jid of jidDaftar) {
+    try {
+      const pesan = await mem?.loadMessage?.(jid, id)
+      if (pesan?.message) ketemu.push(pesan)
+    } catch {}
+  }
   try {
-    const mem = conn?.inMemoryStore
     if (mem?.messages) {
-      for (const list of Object.values(mem.messages)) {
-        const found = list?.get?.(id)
-        if (found) out.push(found)
+      for (const daftar of Object.values(mem.messages)) {
+        const pesan = daftar?.get?.(id)
+        if (pesan?.message) ketemu.push(pesan)
       }
     }
   } catch {}
   try {
     for (const chat of Object.values(conn?.chats || {})) {
-      const messages = chat?.messages
-      if (!messages || typeof messages !== 'object') continue
-      if (messages[id]) out.push(messages[id])
-      // Kadang tersimpan dengan key lain, jadi scan isi pesannya juga.
-      for (const value of Object.values(messages)) {
-        if (value?.key?.id === id && value !== messages[id]) out.push(value)
-      }
+      const pesan = chat?.messages?.[id]
+      if (pesan?.message) ketemu.push(pesan)
     }
   } catch {}
   try {
-    const found = conn?.loadMessage?.(id)
-    if (found) out.push(found)
+    const pesan = conn?.loadMessage?.(id)
+    if (pesan?.message) ketemu.push(pesan)
   } catch {}
-  return out
+  return ketemu
 }
 
-// Kumpulkan semua media di dalam pesan, bentuk wrapper apa pun
-// (viewOnceMessage/V2/V2Extension, ephemeralMessage, media polos).
-// Lewati contextInfo supaya tidak nyasar ke quotedMessage pesan lain,
-// dan lewati Buffer/Uint8Array (mediaKey dan kawan-kawan).
-function collectMedia(obj, out = [], insideViewOnce = false, depth = 0) {
-  if (!obj || typeof obj !== 'object' || depth > 8) return out
-  if (Buffer.isBuffer(obj) || obj instanceof Uint8Array) return out
-  for (const [key, value] of Object.entries(obj)) {
-    if (key === 'contextInfo' || !value || typeof value !== 'object') continue
-    const viewOnce = insideViewOnce || /^viewOnceMessage/.test(key)
-    if (MEDIA_TYPES.includes(key)) {
-      out.push({ media: value, type: key, viewOnce: viewOnce || !!value.viewOnce })
-    } else {
-      collectMedia(value, out, viewOnce, depth + 1)
-    }
+function kirimMedia(conn, m, rekaman, buffer) {
+  const caption = m.quoted?.text || rekaman.caption || ''
+  const tujuan = { quoted: m }
+  switch (rekaman.type) {
+    case 'imageMessage':
+      return conn.sendMessage(m.chat, { image: buffer, caption }, tujuan)
+    case 'videoMessage':
+    case 'ptvMessage':
+      return conn.sendMessage(
+        m.chat,
+        { video: buffer, caption, mimetype: rekaman.mimetype || 'video/mp4' },
+        tujuan
+      )
+    case 'audioMessage':
+      return conn.sendMessage(
+        m.chat,
+        {
+          audio: buffer,
+          mimetype: rekaman.mimetype || 'audio/ogg; codecs=opus',
+          ptt: Boolean(rekaman.ptt)
+        },
+        tujuan
+      )
+    case 'stickerMessage':
+      return conn.sendMessage(m.chat, { sticker: buffer }, tujuan)
+    default:
+      return conn.sendMessage(
+        m.chat,
+        {
+          document: buffer,
+          mimetype: rekaman.mimetype || 'application/octet-stream',
+          fileName: rekaman.fileName || 'sekali-lihat',
+          caption
+        },
+        tujuan
+      )
   }
-  return out
 }
 
-// Salinan quoted melewati JSON, jadi field Buffer (mediaKey, sha256,
-// thumbnail) berubah jadi { type: 'Buffer', data: [...] } atau string
-// base64. Kembalikan jadi Buffer biar download tidak gagal dekripsi.
-function reviveBuffers(media) {
-  const out = { ...media }
-  for (const key of [
-    'mediaKey',
-    'fileEncSha256',
-    'fileSha256',
-    'jpegThumbnail',
-    'midQualityFileSha256'
-  ]) {
-    const v = out[key]
-    if (!v || Buffer.isBuffer(v)) continue
-    if (v.type === 'Buffer' && Array.isArray(v.data)) {
-      out[key] = Buffer.from(v.data)
-    } else if (typeof v === 'string') {
-      out[key] = Buffer.from(v, 'base64')
-    } else if (Array.isArray(v)) {
-      out[key] = Buffer.from(v)
+let handler = async (m, { conn }) => {
+  pasangListener(conn)
+  if (!m.quoted) throw 'Reply pesan view once-nya dulu ya.'
+  pangkasArsip()
+
+  const idKutipan = m.quoted.id
+  const mentahKutipan =
+    m.msg?.contextInfo?.quotedMessage || m.quoted?.message || null
+  const kupasanKutipan = mentahKutipan ? kupasBungkus(mentahKutipan) : {}
+  const tipeKutipan =
+    kupasanKutipan.tipe ||
+    (m.quoted.mtype in JENIS_MEDIA ? m.quoted.mtype : null)
+
+  // Urutan pencarian: arsip per id, arsip per sidik berkas/thumbnail
+  // dari pratinjau kutipan, store bot lintas bentuk JID, isi kutipan
+  // itu sendiri, terakhir media sekali lihat terbaru di chat ini.
+  const calon = []
+  const dorong = (rekaman) => {
+    if (rekaman && !calon.includes(rekaman)) calon.push(rekaman)
+  }
+  if (idKutipan) dorong(arsip.perId.get(idKutipan))
+  if (kupasanKutipan.body) dorong(ambilTertunda(kupasanKutipan.body))
+
+  if (idKutipan && !calon.some((r) => r.body || r.buffer?.length)) {
+    const jids = await bentukJidSemua(conn, [
+      m.chat,
+      m.quoted.chat,
+      m.quoted.key?.remoteJid,
+      m.msg?.contextInfo?.remoteJid,
+      m.sender,
+      m.quoted.sender,
+      m.key?.participant,
+      m.key?.participantAlt,
+      m.key?.remoteJidAlt
+    ])
+    for (const asli of await sisirStore(conn, idKutipan, jids)) {
+      dorong(
+        catatArsip({
+          id: idKutipan,
+          key: asli.key,
+          chat: asli.key?.remoteJid || m.chat,
+          pesan: asli.message
+        })
+      )
     }
   }
-  return out
+  if (mentahKutipan)
+    dorong(catatArsip({ id: idKutipan, chat: m.chat, pesan: mentahKutipan }))
+
+  const adaSekaliLihat =
+    kupasanKutipan.sekaliLihat ||
+    m.quoted.viewOnce ||
+    calon.some((r) => r.sekaliLihat)
+  if (!adaSekaliLihat && !calon.length)
+    throw 'Reply pesan view once-nya dulu ya.'
+
+  for (const rekaman of calon) {
+    if (!rekaman.sekaliLihat && !kupasanKutipan.sekaliLihat) continue
+    const buffer = await pastikanBuffer(conn, rekaman)
+    if (buffer?.length) {
+      console.log('[rvo] dibuka', rekaman.type, 'id=', rekaman.id || idKutipan)
+      return kirimMedia(conn, m, rekaman, buffer)
+    }
+  }
+
+  // Cadangan terakhir: sekali lihat terbaru tipe sama di chat ini,
+  // kalau stanzaId kutipan tidak cocok dengan id arsip mana pun.
+  if (adaSekaliLihat && tipeKutipan) {
+    for (let i = arsip.terakhir.length - 1; i >= 0; i--) {
+      const rekaman = arsip.terakhir[i]
+      if (rekaman.type !== tipeKutipan) continue
+      if (rekaman.chat && rekaman.chat !== m.chat) continue
+      if (Date.now() - (rekaman.ts || 0) > 15 * 60 * 1000) continue
+      const buffer = await pastikanBuffer(conn, rekaman)
+      if (buffer?.length) {
+        console.log('[rvo] dibuka dari arsip terakhir chat ini id=', rekaman.id)
+        return kirimMedia(conn, m, rekaman, buffer)
+      }
+      break
+    }
+  }
+
+  throw 'Medianya sudah tidak ada di bot, jadi tidak bisa dibuka. Kirim ulang view once-nya, tunggu 2-3 detik, lalu reply pakai .rvo ya.'
 }
+handler.help = ['rvo']
+handler.tags = ['tools']
+handler.command = /^(readviewonce|rvo|retrieve)$/i
+
+// Jalur cadangan kalau listener belum terpasang di koneksi aktif.
+handler.all = async function (m) {
+  pasangListener(this)
+  return tangkapPesan(this, m)
+}
+export default handler
+
+pasangListener(globalThis.conn)
+if (!globalThis.__rvoListenerTimer) {
+  globalThis.__rvoListenerTimer = setInterval(
+    () => pasangListener(globalThis.conn),
+    15000
+  )
+  globalThis.__rvoListenerTimer.unref?.()
+}
+
+// Buat pengujian lokal saja.
+handler._uji = { kupasBungkus, catatArsip, ambilTertunda, sisirStore, arsip }
