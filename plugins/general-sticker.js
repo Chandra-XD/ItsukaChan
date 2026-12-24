@@ -111,20 +111,48 @@ async function sendStickerMaybeAudio(conn, m, stickerBuffer, audio) {
 	}
 }
 
+// Buffer kosong tetap truthy, jadi cek panjangnya sekalian. Dulu buffer
+// kosong lolos lalu wa-sticker-formatter balas "Invalid file type".
+const validBuffer = (buf) => Buffer.isBuffer(buf) && buf.length > 0
+
+// Format gambar yang ditolak wa-sticker-formatter (mis. hasil download
+// bot yang bukan jpeg/png polos) dikonversi dulu ke PNG pakai ffmpeg.
+async function createStickerRobust(img, packname, author) {
+	try {
+		return await createSticker(img, false, packname || '', author || '')
+	} catch (e) {
+		console.log('createSticker langsung gagal, coba via ffmpeg:', e?.message || e)
+	}
+	const id = crypto.randomBytes(6).toString('hex')
+	const inFile = path.join(os.tmpdir(), `sticker-in-${id}`)
+	const outFile = path.join(os.tmpdir(), `sticker-out-${id}.png`)
+	try {
+		await fs.promises.writeFile(inFile, img)
+		await execFileAsync('/usr/bin/ffmpeg', ['-y', '-i', inFile, '-frames:v', '1', outFile], { timeout: 60_000 })
+		const png = await fs.promises.readFile(outFile)
+		if (!validBuffer(png)) throw 'Gagal mengonversi gambarnya.'
+		return createSticker(png, false, packname || '', author || '')
+	} finally {
+		fs.promises.unlink(inFile).catch(() => {})
+		fs.promises.unlink(outFile).catch(() => {})
+	}
+}
+
 async function makeStickerFrom(q, mime, packname, author) {
 	if (/webp/i.test(mime)) {
 		const img = await q.download?.()
-		if (!img) throw 'Gagal download stikernya.'
+		if (!validBuffer(img)) throw 'Gagal download stikernya, medianya sudah tidak ada di bot. Kirim ulang stikernya ya.'
 		return addExif(img, packname || '', author || '')
 	}
 	if (/image/i.test(mime)) {
 		const img = await q.download?.()
-		if (!img) throw 'Gagal download gambarnya.'
-		return createSticker(img, false, packname || '', author || '')
+		console.log('[stiker] mime=', mime, 'fromMe=', q.fromMe, 'sender=', q.sender, 'buffer=', img?.length ?? null, 'magic=', validBuffer(img) ? img.subarray(0, 12).toString('hex') : null)
+		if (!validBuffer(img)) throw 'Gagal download gambarnya, medianya sudah tidak ada di bot. Kirim ulang gambarnya ya.'
+		return createStickerRobust(img, packname, author)
 	}
 	if (/video/i.test(mime)) {
 		const vid = await q.download?.()
-		if (!vid) throw 'Gagal download videonya.'
+		if (!validBuffer(vid)) throw 'Gagal download videonya, medianya sudah tidak ada di bot. Kirim ulang videonya ya.'
 		return mp4ToWebp(vid, { pack: packname || '', author: author || '' })
 	}
 	throw 'Reply gambar, video, atau stiker ya.'
@@ -195,7 +223,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 		// Reply audio: simpan dulu, atau langsung gabung kalau ada link gambar
 		if (/audio/i.test(mime)) {
 			const buffer = await q.download?.()
-			if (!buffer) throw 'Gagal download audionya.'
+			if (!validBuffer(buffer)) throw 'Gagal download audionya, medianya sudah tidak ada di bot. Kirim ulang audionya ya.'
 			const audio = { buffer, mimetype: mime }
 			if (imageUrl) {
 				const stickerBuffer = await createSticker(false, imageUrl, packname || '', author || '', 20)
@@ -252,7 +280,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 		// Reply video: dua pilihan, GIF atau stiker audio
 		if (/video/i.test(mime)) {
 			const videoBuffer = await q.download?.()
-			if (!videoBuffer) throw 'Gagal download videonya.'
+			if (!validBuffer(videoBuffer)) throw 'Gagal download videonya, medianya sudah tidak ada di bot. Kirim ulang videonya ya.'
 			if (audioUrl) {
 				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
 				const buffer = await fetchBuffer(audioUrl)
