@@ -91,6 +91,7 @@ let handler = async (m, { conn, text }) => {
 
         let opened = false
         let closingByExpiry = false
+        let cancelled = false
         let pairingTimer = null
         let expiryTimer = null
         const clearTimers = () => {
@@ -100,7 +101,24 @@ let handler = async (m, { conn, text }) => {
             expiryTimer = null
         }
 
+        const cancelPairing = async () => {
+            if (opened || cancelled) return
+            cancelled = true
+            closingByExpiry = true
+            clearTimers()
+            if (global.conns.get(m.sender) === sock) global.conns.delete(m.sender)
+            try { sock.ws?.close() } catch {}
+            try { sock.end?.() } catch {}
+            if (!state.creds.registered) {
+                try { fs.rmSync(authFile, { recursive: true, force: true }) } catch {}
+            }
+            try {
+                await m.reply('Pairing jadibot untuk nomor ' + number + ' dibatalkan karena waktu habis. Ketik .jadibot ' + number + ' untuk minta kode baru.')
+            } catch {}
+        }
+
         if (!state.creds.registered) {
+            expiryTimer = setTimeout(cancelPairing, 188000)
             pairingTimer = setTimeout(async () => {
                 try {
                     const code = await sock.requestPairingCode(number)
@@ -118,12 +136,8 @@ let handler = async (m, { conn, text }) => {
                             'Kode hanya berlaku sebentar. Kalau kedaluwarsa, ketik .jadibot ' + number + ' lagi.\n' +
                             'Fitur jadibot hanya downloader, batas file 25 MB.'
                     }, { quoted: m })
-                    expiryTimer = setTimeout(async () => {
-                        if (opened) return
-                        await m.reply('Kode pairing jadibot sudah kedaluwarsa. Ketik .jadibot ' + number + ' untuk minta kode baru.')
-                        closingByExpiry = true
-                        try { sock.ws.close() } catch {}
-                    }, 180000)
+                    if (expiryTimer) clearTimeout(expiryTimer)
+                    expiryTimer = setTimeout(cancelPairing, 180000)
                 } catch (e) {
                     console.log('[jadibot] requestPairingCode gagal:', e)
                     await m.reply('Gagal meminta kode pairing untuk nomor ' + number + '. Pastikan nomornya aktif di WhatsApp, lalu ketik .jadibot ' + number + ' lagi.')
