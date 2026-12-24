@@ -1,9 +1,10 @@
 import axios from 'axios'
-import * as cheerio from 'cheerio'
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+// Downloader Facebook murni scrape langsung ke facebook.com,
+// tanpa API pihak ketiga.
+const UA_MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const FB_HOST = /^(?:[a-z0-9-]+\.)*(?:facebook\.com|fb\.watch|fb\.me)$/i
-const IMAGE_EXT = /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i
 
 const sanitize = s => String(s || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
 
@@ -14,66 +15,102 @@ function normalize(url) {
 	let u
 	try { u = new URL(raw) } catch { throw 'Invalid *URL*' }
 	if (!FB_HOST.test(u.hostname)) throw 'Invalid *URL* (only Facebook links)'
-	if (/^\/(?:share|sharer|dialog|login)\b/i.test(u.pathname)) u.searchParams.delete('t')
 	return u.toString()
 }
 
-// Sumber 1: API ammaricano (paling cepat, tapi bergantung pihak ketiga)
-async function viaAmmaricano(url) {
-	const { data } = await axios.get('https://api.ammaricano.my.id/api/download/facebook', {
-		params: { url }, timeout: 30000,
-		headers: { 'user-agent': UA, accept: 'application/json' }
-	})
-	if (!data?.success) throw data?.message || 'Ammaricano: no result'
-	const r = data.result || {}
-	const videos = [r.hd, r.sd].filter(Boolean)
-	const images = (r.thumbnail ? [r.thumbnail] : []).filter(v => IMAGE_EXT.test(v) || /scontent|fbcdn/.test(v))
-	if (!videos.length && !images.length) throw 'No media found'
-	return { title: sanitize(r.title), videos: [...new Set(videos)], images: [...new Set(images)] }
+// String di HTML FB sering ter-escape gaya JSON: \/  &amp;
+function unescapeFb(s) {
+	if (!s) return ''
+	s = s.replace(/&amp;/g, '&')
+	try { return JSON.parse(`"${s.replace(/"/g, '\\"')}"`) } catch { return s.replace(/\\\//g, '/') }
 }
 
-// Sumber 2: scrape HTML expertsphp, label tombol nentuin HD / SD / foto
-async function viaExpertsPhp(url) {
-	const { data } = await axios.post('https://www.expertsphp.com/download.php', new URLSearchParams({ url }).toString(), {
+function grab(html, keys) {
+	for (const key of keys) {
+		const re = new RegExp(`"?${key}"?\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`)
+		const m = html.match(re)
+		if (m) {
+			const v = unescapeFb(m[1])
+			if (/^https?:\/\//.test(v)) return v
+		}
+	}
+	return ''
+}
+
+function ogMeta(html, prop) {
+	const re = new RegExp(`<meta[^>]+property=["']${prop}["'][^>]+content=["']([^"']+)["']`, 'i')
+	const m = html.match(re) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+property=["']${prop}["']`, 'i'))
+	return m ? unescapeFb(m[1]) : ''
+}
+
+function parsePage(html) {
+	const hd = grab(html, ['playable_url_quality_hd', 'browser_native_hd_url', 'hd_src'])
+	const sd = grab(html, ['playable_url', 'browser_native_sd_url', 'sd_src']) || ogMeta(html, 'og:video:secure_url') || ogMeta(html, 'og:video')
+	const videos = [...new Set([hd, sd].filter(Boolean))]
+	const tagTitle = sanitize((html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]?.replace(/\s*\|\s*Facebook.*$/i, ''))
+	const ogTitle = sanitize(ogMeta(html, 'og:title'))
+	const title = (tagTitle && !/^facebook$/i.test(tagTitle)) ? tagTitle : (ogTitle && !/^facebook$/i.test(ogTitle) ? ogTitle : '')
+	const image = ogMeta(html, 'og:image')
+	return { title, videos, images: videos.length ? [] : (image ? [image] : []) }
+}
+
+async function fetchPage(url, ua) {
+	const { data, request } = await axios.get(url, {
 		timeout: 30000,
-		headers: {
-			'user-agent': UA,
-			'content-type': 'application/x-www-form-urlencoded',
-			origin: 'https://www.expertsphp.com',
-			referer: 'https://www.expertsphp.com/facebook-video-downloader.html'
-		}
+		maxRedirects: 5,
+		responseType: 'text',
+		headers: { 'user-agent': ua, accept: 'text/html,application/xhtml+xml', 'accept-language': 'id-ID,id;q=0.9,en;q=0.8' },
+		validateStatus: s => s < 400
 	})
-	const $ = cheerio.load(data)
-	const videos = [], images = []
-	$('a[href*="fbcdn"], a[href*="scontent"]').each((_, el) => {
-		const href = $(el).attr('href')?.replace(/&amp;/g, '&')
-		if (!href) return
-		const label = $(el).text().toLowerCase()
-		if (IMAGE_EXT.test(href) || label.includes('image')) images.push(href)
-		else videos.push({ url: href, hd: label.includes('hd') })
-	})
-	const found = videos.length || images.length
-	if (!found) throw 'ExpertsPHP: no media found'
-	const title = sanitize($('title').text() || '')
-	return {
-		title: /online image downloader/i.test(title) ? '' : title,
-		videos: [...new Set(videos.sort((a, b) => b.hd - a.hd).map(v => v.url))],
-		images: [...new Set(images)]
-	}
+	return { html: String(data), finalUrl: request?.res?.responseUrl || url }
 }
 
-async function extract(url) {
+function videoIdFrom(url) {
+	const u = new URL(url)
+	return u.searchParams.get('v')
+		|| (u.pathname.match(/\/(?:videos|reel|reels)\/(\d+)/) || [])[1]
+		|| (u.pathname.match(/\/watch\/(\d+)/) || [])[1]
+		|| ''
+}
+
+async function extract(rawUrl) {
+	const url = normalize(rawUrl)
 	const errors = []
-	for (const fn of [viaAmmaricano, viaExpertsPhp]) {
+
+	// 1) Halaman mobile langsung (fb.watch/share ikut ke-redirect di sini)
+	let finalUrl = url
+	try {
+		const mUrl = url.replace(/^https?:\/\/(?:www\.|web\.)?facebook\.com/i, 'https://m.facebook.com')
+		const { html, finalUrl: f } = await fetchPage(mUrl, UA_MOBILE)
+		finalUrl = f
+		const res = parsePage(html)
+		if (res.videos.length) return res
+		errors.push('m.facebook: no video')
+		if (res.images.length) var imageOnly = res
+	} catch (e) { errors.push(`m.facebook: ${e.message || e}`) }
+
+	// 2) Embed plugin resmi FB, ada hd_src/sd_src
+	const id = videoIdFrom(finalUrl) || videoIdFrom(url)
+	if (id) {
 		try {
-			const data = await fn(url)
-			if (data.videos.length || data.images.length) return data
-			errors.push(`${fn.name}: empty`)
-		} catch (e) {
-			errors.push(`${fn.name}: ${e.message || e}`)
-		}
+			const embed = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(`https://www.facebook.com/watch/?v=${id}`)}&show_text=false`
+			const { html } = await fetchPage(embed, UA_DESKTOP)
+			const res = parsePage(html)
+			if (res.videos.length) return { ...res, title: res.title || imageOnly?.title || '' }
+			errors.push('embed: no video')
+		} catch (e) { errors.push(`embed: ${e.message || e}`) }
+
+		// 3) watch mobile pakai id hasil redirect
+		try {
+			const { html } = await fetchPage(`https://m.facebook.com/watch/?v=${id}`, UA_MOBILE)
+			const res = parsePage(html)
+			if (res.videos.length) return res
+			errors.push('watch: no video')
+		} catch (e) { errors.push(`watch: ${e.message || e}`) }
 	}
-	throw `Failed to extract media\n${errors.join('\n')}`
+
+	if (imageOnly?.images.length) return imageOnly
+	throw `Failed to extract media (scrape langsung)\n${errors.join('\n')}`
 }
 
 let handler = async (m, { conn, args }) => {
