@@ -7,8 +7,19 @@ let { downloadContentFromMessage } = await import('@whiskeysockets/baileys')
 // jadi quoted-nya sendiri tidak bisa di-download. Pesan aslinya juga
 // belum tentu ada di store (mis. dikirim sebelum bot nyala, atau gagal
 // dekripsi CIPHERTEXT). Makanya media view once ditangkap dan
-// di-download begitu pesan masuk (handler.all), disimpan di cache
-// berdasarkan id pesan, lalu .rvo tinggal mengambil dari cache itu.
+// di-download begitu pesan masuk, disimpan di cache berdasarkan id
+// pesan, lalu .rvo tinggal mengambil dari cache itu.
+//
+// Tangkapannya tidak boleh cuma mengandalkan handler.all: handler
+// utama hanya memproses pesan TERAKHIR di tiap batch messages.upsert
+// dan berhenti sebelum loop plugin untuk pesan isBaileys, mode self,
+// broadcast, dan chat/user yang dibanned. View once yang datang
+// bareng pesan lain atau kena salah satu gerbang itu tidak akan
+// pernah sampai ke handler.all. Makanya plugin ini juga memasang
+// listener sendiri langsung ke event socket (messages.upsert semua
+// isi batch + messages.update untuk hasil dekripsi ulang), dan
+// handler.all tinggal jadi jalur cadangan.
+//
 // Cache disimpan di globalThis supaya tidak hilang saat plugin
 // hot-reload. Jalur lama (cari di store + quoted) tetap jadi fallback.
 const MEDIA_TYPES = ['imageMessage', 'videoMessage', 'audioMessage']
@@ -19,11 +30,24 @@ if (!globalThis.__rvoViewOnceCache) globalThis.__rvoViewOnceCache = new Map()
 const cache = globalThis.__rvoViewOnceCache
 
 let handler = async (m, { conn }) => {
+  ensureListener(conn)
   if (!m.quoted) throw 'Reply pesan view once-nya dulu ya.'
   trimCache()
 
   const quotedId = m.quoted.id
-  const cached = quotedId ? cache.get(quotedId) : null
+  let cached = quotedId ? cache.get(quotedId) : null
+  // Cadangan kalau stanzaId quoted tidak cocok dengan id cache:
+  // view once terakhir di chat yang sama, tipe sama, masih baru.
+  if (!cached && m.quoted.viewOnce) {
+    cached = latestInChat(m.chat, m.quoted.mtype)
+    if (cached)
+      console.log(
+        '[rvo] cache id tidak cocok, pakai view once terakhir di chat ini id=',
+        cached.id,
+        'quotedId=',
+        quotedId
+      )
+  }
   if (cached?.buffer?.length) {
     console.log(
       '[rvo] quotedType=',
@@ -47,6 +71,10 @@ let handler = async (m, { conn }) => {
     source || '-',
     'cache=',
     !!cached,
+    'cacheSize=',
+    cache.size,
+    'quotedId=',
+    quotedId || '-',
     debug
   )
   const target =
@@ -69,16 +97,60 @@ handler.tags = ['tools']
 handler.command = /^(retrieve|rvo)$/i
 
 // Tangkap view once begitu masuk, sebelum dikutip WhatsApp jadi polos.
-handler.all = async function (m) {
+// Jalur utama: listener event socket sendiri, dipasang sekali per
+// koneksi (guard di globalThis supaya hot-reload tidak dobel).
+const LISTENER_VERSION = 2
+function ensureListener(conn) {
   try {
-    const conn = this
-    if (!m?.message || !m.id || cache.has(m.id)) return
-    const found = collectMedia(m.message).find(
+    if (!conn?.ev?.on) return
+    if (
+      globalThis.__rvoListenerConn === conn &&
+      globalThis.__rvoListenerVersion === LISTENER_VERSION
+    )
+      return
+    // Lepas listener versi lama (hot-reload) supaya tidak dobel.
+    const old = globalThis.__rvoListenerFns
+    if (old && globalThis.__rvoListenerConn?.ev?.off) {
+      globalThis.__rvoListenerConn.ev.off('messages.upsert', old.upsert)
+      globalThis.__rvoListenerConn.ev.off('messages.update', old.update)
+    }
+    const fns = {
+      upsert: ({ messages } = {}) => {
+        for (const raw of messages || []) captureMessage(conn, raw)
+      },
+      // Pesan yang awalnya gagal dekripsi (CIPHERTEXT) kadang baru
+      // utuh lewat messages.update setelah dekripsi ulang berhasil.
+      update: (updates) => {
+        for (const u of updates || []) {
+          if (u?.update?.message)
+            captureMessage(conn, { key: u.key, message: u.update.message })
+        }
+      }
+    }
+    conn.ev.on('messages.upsert', fns.upsert)
+    conn.ev.on('messages.update', fns.update)
+    globalThis.__rvoListenerConn = conn
+    globalThis.__rvoListenerVersion = LISTENER_VERSION
+    globalThis.__rvoListenerFns = fns
+    console.log('[rvo] listener tangkap view once terpasang')
+  } catch (e) {
+    console.log('[rvo] pasang listener gagal', e?.message || e)
+  }
+}
+
+async function captureMessage(conn, raw) {
+  try {
+    const id = raw?.key?.id || raw?.id
+    const chat = raw?.key?.remoteJid || raw?.chat || ''
+    if (!raw?.message || !id || cache.has(id)) return
+    const found = collectMedia(raw.message).find(
       (c) => c.viewOnce && (c.media.url || c.media.directPath)
     )
     if (!found) return
     const { media, type } = found
     const entry = {
+      id,
+      chat,
       type,
       caption: media.caption || '',
       mimetype: media.mimetype,
@@ -87,10 +159,10 @@ handler.all = async function (m) {
       buffer: null,
       ts: Date.now()
     }
-    cache.set(m.id, entry)
+    cache.set(id, entry)
     trimCache()
-    console.log('[rvo] tangkap view once', type, 'id=', m.id, 'chat=', m.chat)
-    const size = Number(media.fileLength || 0)
+    console.log('[rvo] tangkap view once', type, 'id=', id, 'chat=', chat)
+    const size = Number(media.fileLength?.toString?.() || media.fileLength || 0)
     if (!size || size <= MAX_BYTES) {
       entry.buffer = await downloadMedia(conn, entry.media, type).catch(
         () => null
@@ -101,7 +173,30 @@ handler.all = async function (m) {
     console.log('[rvo] tangkap gagal', e?.message || e)
   }
 }
+
+function latestInChat(chat, type) {
+  let best = null
+  for (const entry of cache.values()) {
+    if (entry.chat !== chat) continue
+    if (type && entry.type !== type) continue
+    if (Date.now() - (entry.ts || 0) > 15 * 60 * 1000) continue
+    if (!best || entry.ts > best.ts) best = entry
+  }
+  return best
+}
+
+// Cadangan kalau listener belum terpasang (mis. plugin baru
+// hot-reload dan belum ada pesan yang lewat).
+handler.all = async function (m) {
+  ensureListener(this)
+  return captureMessage(this, m)
+}
 export default handler
+
+// Pasang listener sejak plugin dimuat kalau koneksinya sudah ada,
+// supaya view once pertama setelah hot-reload pun ketangkap.
+// Kalau koneksi diganti (reconnect), handler.all memasangnya ulang.
+ensureListener(globalThis.conn)
 
 function trimCache() {
   const now = Date.now()
