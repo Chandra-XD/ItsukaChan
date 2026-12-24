@@ -32,38 +32,51 @@ function pingInfo(m) {
   ].join('\n')
 }
 
+const mbps = bytesPerSecond => ((bytesPerSecond || 0) * 8 / 1e6).toFixed(2)
+
+let speedtestRunning = false
+
 let handler = async (m, { conn, command }) => {
   if (/^ping$/i.test(command)) return m.reply(pingInfo(m))
 
-  // .speed / .speedtest
-  let bin = ''
+  // .speed / .speedtest: Ookla Speedtest CLI, hasil dikirim sebagai gambar
+  if (speedtestRunning) return m.reply('⏳ Speedtest lagi jalan, tunggu bentar ya.')
+  speedtestRunning = true
+  await m.reply('_Testing speed pakai Ookla, tunggu bentar..._')
   try {
     let { stdout } = await exec(
-      'command -v speedtest || command -v speedtest-cli',
-      { timeout: 5000 }
+      '/usr/local/bin/speedtest --accept-license --accept-gdpr --format=json --progress=no',
+      { timeout: 120000, maxBuffer: 1024 * 1024 }
     )
-    bin = stdout.trim().split('\n')[0]
-  } catch {}
+    // Output JSON ada di baris terakhir, sebelumnya bisa ada teks lisensi
+    let jsonLine = stdout.trim().split('\n').reverse().find(line => line.trim().startsWith('{'))
+    let data = JSON.parse(jsonLine)
+    let caption = [
+      '🚀 *Speedtest Ookla*',
+      '',
+      `⬇️ Download: *${mbps(data.download?.bandwidth)} Mbps*`,
+      `⬆️ Upload: *${mbps(data.upload?.bandwidth)} Mbps*`,
+      `🏓 Ping: *${data.ping?.latency ?? '-'} ms* (jitter ${data.ping?.jitter ?? '-'} ms)`,
+      `🖥️ Server: ${data.server?.name || '-'} (${data.server?.location || '-'}, ${data.server?.country || '-'})`,
+      `🌐 ISP: ${data.isp || '-'}`,
+      data.result?.url ? `🔗 ${data.result.url}` : ''
+    ].filter(Boolean).join('\n')
 
-  if (!bin) {
-    return m.reply(
-      '⚠️ Speedtest CLI belum terinstall di server ini, jadi tes kecepatan internet nggak bisa jalan.\n\n' +
-        pingInfo(m)
-    )
-  }
-
-  await m.reply('_Testing speed..._')
-  try {
-    let args = bin.endsWith('speedtest-cli') ? '--simple' : '--accept-license'
-    let { stdout, stderr } = await exec(`${bin} ${args}`, { timeout: 90000 })
-    let out = (stdout || stderr || '').trim()
-    return conn.reply(m.chat, out || 'Speedtest selesai tapi nggak ada output.', m)
+    if (data.result?.url) {
+      try {
+        return await conn.sendMessage(m.chat, {
+          image: { url: `${data.result.url}.png` },
+          caption
+        }, { quoted: m })
+      } catch { /* gambar gagal terkirim, jatuh ke teks di bawah */ }
+    }
+    return m.reply(caption)
   } catch (e) {
-    let out = ((e.stdout || '') + (e.stderr || '')).trim()
     return m.reply(
-      out ||
-        `⚠️ Speedtest gagal jalan${e.killed ? ' (timeout)' : ''}. Coba lagi nanti ya.`
+      `⚠️ Speedtest gagal jalan${e.killed ? ' (timeout)' : ''}. Coba lagi nanti ya.\n\n` + pingInfo(m)
     )
+  } finally {
+    speedtestRunning = false
   }
 }
 

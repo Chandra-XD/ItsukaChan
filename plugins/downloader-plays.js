@@ -13,7 +13,7 @@ const handler = async (m, { conn, text }) => {
 		await conn.sendMessage(m.chat, { react: { text: '❌', key: m.key } })
 		return m.reply(`Gagal mencari format YouTube: ${e.message || e}`)
 	}
-	const items = extracted.formats.map(f => ({ ...downloadFormat(f), size: 0 }))
+	const items = extracted.formats.map(f => ({ ...downloadFormat(f) }))
 	if (!items.length) throw 'YouTube tidak mengembalikan format yang bisa diunduh.'
 	await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
 
