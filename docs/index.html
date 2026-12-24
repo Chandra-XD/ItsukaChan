@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ItsukaChan — Bot WhatsApp Simpel</title>
+<meta name="description" content="ItsukaChan, script bot WhatsApp simpel: downloader, stiker, fitur grup, dan general.">
+<style>
+  :root{--bg:#0f1419;--card:#1a222c;--text:#e8eef4;--muted:#9fb0bf;--accent:#25d366;--accent2:#128c7e;--border:#2a3644}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:920px;margin:0 auto;padding:24px 18px 64px}
+  header{text-align:center;padding:56px 0 32px}
+  header h1{font-size:2.6rem;margin:0 0 8px}
+  header p{color:var(--muted);margin:0 auto;max-width:560px}
+  .btn{display:inline-block;margin:18px 6px 0;padding:11px 22px;border-radius:999px;background:var(--accent);color:#06281a;font-weight:700}
+  .btn.alt{background:transparent;color:var(--accent);border:1px solid var(--accent2)}
+  section{margin-top:40px}
+  h2{font-size:1.4rem;margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px}
+  .card h3{margin:0 0 8px;font-size:1.05rem}
+  .card p{margin:0;color:var(--muted);font-size:.95rem}
+  .card ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:.95rem}
+  pre{background:#0a0e13;border:1px solid var(--border);border-radius:12px;padding:16px;overflow-x:auto}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:.92rem}
+  .qris{display:flex;gap:16px;flex-wrap:wrap}
+  .qris figure{margin:0;background:#fff;border-radius:14px;padding:12px;text-align:center}
+  .qris img{max-width:220px;width:100%;display:block;border-radius:8px}
+  .qris figcaption{color:#333;font-size:.9rem;margin-top:8px;font-weight:600}
+  footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--border);color:var(--muted);font-size:.92rem;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ItsukaChan</h1>
+    <p>Script bot WhatsApp simpel. Fokusnya downloader, stiker, fitur grup, sama fitur general buat pemakaian sehari-hari. Nggak ribet, tinggal pasang terus jalan.</p>
+    <a class="btn" href="https://github.com/Chandra-XD/ItsukaChan">Lihat di GitHub</a>
+    <a class="btn alt" href="#pasang">Cara Pasang</a>
+  </header>
+
+  <section>
+    <h2>Fitur Utama</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Downloader</h3>
+        <p>Ambil media dari banyak tempat, langsung dikirim ke chat.</p>
+        <ul>
+          <li>TikTok, Instagram, Facebook, Twitter/X, Pinterest</li>
+          <li>YouTube audio, video, dan pencarian</li>
+          <li>Google Drive, Mega, SoundCloud, GitHub</li>
+          <li>Pixiv, Danbooru, dan lainnya</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Stiker</h3>
+        <p>Bikin stiker dari gambar, video, atau teks.</p>
+        <ul>
+          <li>Stiker biasa, GIF, dan stiker audio</li>
+          <li>Smeme, ATTP/TTP, quote chat (QC)</li>
+          <li>Watermark stiker bisa diatur di config</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Grup</h3>
+        <p>Ngurus grup tanpa pindah-pindah aplikasi.</p>
+        <ul>
+          <li>Link grup, reset link, info grup</li>
+          <li>Promote, demote, kick, tagall, hidetag</li>
+          <li>Set nama, deskripsi, foto, welcome/bye</li>
+          <li>Antilink dan AFK</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>General</h3>
+        <p>Fitur harian yang sering kepakai.</p>
+        <ul>
+          <li>Menu, ping, speedtest, jadwal sholat</li>
+          <li>Translate, Wikipedia, screenshot web</li>
+          <li>HD gambar, toimg, tomp3, tovn</li>
+          <li>RVO buat media sekali lihat</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Delay dan Jadibot</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Delay per User</h3>
+        <p>Delay-nya per user per chat, jadi yang nyepam cuma dia yang ketahan, user lain tetap dibalas.</p>
+        <ul>
+          <li>Chat pribadi: 3 detik per user</li>
+          <li>Grup: 5 detik per user</li>
+          <li>Premium dan owner: tanpa delay</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Jadibot Downloader</h3>
+        <p>Orang lain bisa numpang jadi bot pakai nomornya sendiri lewat jadibot. Fitur bot numpangannya khusus downloader aja, batas file maksimal 25 MB per file biar nggak gede-gede.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pasang">
+    <h2>Cara Pasang</h2>
+    <p>Butuh Node.js dan ffmpeg. Ambil sesinya dulu sekali, habis itu tinggal start.</p>
+    <pre><code>git clone https://github.com/Chandra-XD/ItsukaChan
+cd ItsukaChan
+npm install
+node connect.js
+npm start</code></pre>
+    <p><code>node connect.js</code> buat ambil sesi/pairing pertama kali. Kalau sesinya udah ada, langsung <code>npm start</code> aja. Pengaturan owner dan watermark ada di <code>config.js</code>.</p>
+  </section>
+
+  <section>
+    <h2>Donasi</h2>
+    <p>Kalau script ini ngebantu, boleh banget traktir lewat:</p>
+    <ul>
+      <li>Saweria: <a href="https://saweria.co/pnggilajacn">saweria.co/pnggilajacn</a></li>
+      <li>Trakteer: <a href="https://trakteer.id/pnggilajacn">trakteer.id/pnggilajacn</a></li>
+    </ul>
+    <div class="qris">
+      <figure>
+        <img src="https://i.ibb.co.com/VYk0Txhk/2138d05f-d842-4eed-b7bc-7fdb61e94ae1.png" alt="QRIS 1">
+        <figcaption>QRIS 1</figcaption>
+      </figure>
+      <figure>
+        <img src="https://i.ibb.co.com/0jTjc83P/e77374df-44b2-4d2a-8a69-660dede65764.jpg" alt="QRIS 2">
+        <figcaption>QRIS 2</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <footer>
+    <p>ItsukaChan — <a href="https://github.com/Chandra-XD/ItsukaChan">github.com/Chandra-XD/ItsukaChan</a></p>
+    <p>Lisensi GPL-3.0-or-later, lihat file LICENSE di repo.</p>
+  </footer>
+</div>
+</body>
+</html>
