@@ -3,6 +3,7 @@ import { format } from 'util'
 import path, { join } from 'path'
 import { fileURLToPath } from 'url'
 import { smsg } from './lib/simple.js'
+import { cachedJidForms, mentionFor } from './lib/lid.js'
 import { unwatchFile, watchFile } from 'fs'
 import fs from 'fs'
 
@@ -16,6 +17,46 @@ const delay = (ms) =>
       resolve()
     }, ms)
   )
+
+
+const normalizeJid = (jid) =>
+  typeof jid === 'string' ? jid.replace(/:\d+@/, '@') : ''
+const identityJids = (conn, values) => {
+  const out = new Set()
+  const add = (jid) => {
+    const normalized = normalizeJid(jid)
+    if (!normalized || out.has(normalized)) return
+    out.add(normalized)
+    const mapped = conn?._lidMap?.[normalized]
+    if (mapped) add(mapped)
+  }
+  for (const value of values || []) add(value)
+  return [...out]
+}
+const participantJids = (participant) => {
+  if (typeof participant === 'string') return [normalizeJid(participant)].filter(Boolean)
+  return [
+    participant?.id,
+    participant?.jid,
+    participant?.lid,
+    participant?.phoneNumber,
+    participant?.pn,
+    participant?.participant,
+    participant?.participantAlt
+  ].map(normalizeJid).filter(Boolean)
+}
+const findParticipant = (participants, jids) =>
+  (participants || []).find((participant) =>
+    participantJids(participant).some((jid) => jids.includes(jid))
+  )
+const participantJid = (participant) => participantJids(participant)[0] || ''
+const participantDisplay = (participant) => {
+  const jid =
+    typeof participant === 'object'
+      ? participant?.phoneNumber || participant?.pn || participantJid(participant)
+      : participantJid(participant)
+  return String(jid || '').split('@')[0]
+}
 
 export async function handler(chatUpdate) {
   this.msgqueue = this.msgqueue || []
@@ -285,23 +326,48 @@ export async function handler(chatUpdate) {
     let _user =
       global.db.data && global.db.data.users && global.db.data.users[m.sender]
 
-    const groupMetadata =
+    let groupMetadata =
       (m.isGroup
         ? (conn.chats[m.chat] || {}).metadata ||
           (await this.groupMetadata(m.chat).catch((_) => null))
         : {}) || {}
-    const participants = (m.isGroup ? groupMetadata.participants : []) || []
-    const user =
-      (m.isGroup
-        ? participants.find((u) => conn.decodeJid(u.id) === m.sender)
-        : {}) || {} // User Data
-    const bot =
-      (m.isGroup
-        ? participants.find((u) => conn.decodeJid(u.id) == this.user.jid)
-        : {}) || {} // Your Data
+    let participants = (m.isGroup ? groupMetadata.participants : []) || []
+    const senderJids = identityJids(this, [
+      m.sender,
+      m.participant,
+      m.participantAlt,
+      m.key?.participant,
+      m.key?.participantAlt
+    ])
+    const botJids = identityJids(this, [
+      this.user?.id,
+      this.user?.lid,
+      this.user?.jid,
+      global.conn?.user?.id,
+      global.conn?.user?.lid,
+      global.conn?.user?.jid
+    ])
+    let user = m.isGroup ? findParticipant(participants, senderJids) : {}
+    let bot = m.isGroup ? findParticipant(participants, botJids) : {}
+    // Metadata grup yang tersimpan bisa basi setelah promosi/demosi atau
+    // perubahan mode alamat LID/PN. Ambil ulang untuk command dan bila
+    // pengirim/bot belum ditemukan, supaya status admin tidak salah baca.
+    if (m.isGroup && (global.prefix?.test(m.text || '') || !user || !bot)) {
+      const fresh = await this.groupMetadata(m.chat).catch((_) => null)
+      if (fresh?.participants) {
+        groupMetadata = fresh
+        participants = fresh.participants || []
+        if (conn.chats[m.chat]) conn.chats[m.chat].metadata = fresh
+        user = findParticipant(participants, senderJids)
+        bot = findParticipant(participants, botJids)
+      }
+    }
+    user = user || {}
+    bot = bot || {}
     const isRAdmin = user?.admin == 'superadmin' || false
-    const isAdmin = isRAdmin || user?.admin == 'admin' || false // Is User Admin?
-    const isBotAdmin = bot?.admin || false // Are you Admin?
+    const isAdmin = isRAdmin || user?.admin == 'admin' || user?.admin === true
+    const isBotAdmin =
+      bot?.admin == 'admin' || bot?.admin == 'superadmin' || bot?.admin === true
 
     const ___dirname = path.join(
       path.dirname(fileURLToPath(import.meta.url)),
@@ -617,57 +683,48 @@ export async function participantsUpdate({ id, participants, action }) {
   if (opts['self']) return
   if (this.isInit) return
   if (global.db.data == null) await loadDatabase()
-  let chat = global.db.data.chats[id] || {}
-  let text = ''
+  const chat = global.db.data.chats[id] || {}
+  const list = (participants || []).filter(Boolean)
+  if (!list.length) return
   switch (action) {
     case 'add':
-    case 'remove':
-      if (chat.welcome) {
-        let groupMetadata =
-          (await this.groupMetadata(id)) || (conn.chats[id] || {}).metadata
-        for (let user of participants) {
-          let pp = './src/avatar_contact.png'
-          try {
-            pp = await this.profilePictureUrl(user, 'image')
-          } catch (e) {
-          } finally {
-            text = (
-              action === 'add'
-                ? (
-                    chat.sWelcome ||
-                    this.welcome ||
-                    conn.welcome ||
-                    'Selamat datang, @user!'
-                  )
-                    .replace('@subject', await this.getName(id))
-                    .replace(
-                      '@desc',
-                      groupMetadata.desc?.toString() || 'unknown'
-                    )
-                : chat.sBye || this.bye || conn.bye || 'Selamat tinggal, @user!'
-            ).replace('@user', `${this.getName(user)}`)
-            this.sendMessage(id, { text: text, mentions: [user] })
-          }
-        }
+    case 'remove': {
+      if (!chat.welcome) break
+      const groupMetadata =
+        (await this.groupMetadata(id).catch((_) => null)) ||
+        (conn.chats[id] || {}).metadata ||
+        {}
+      for (const participant of list) {
+        const user = participantJid(participant)
+        if (!user) continue
+        const display = participantDisplay(participant)
+        const template =
+          action === 'add'
+            ? chat.sWelcome || this.welcome || conn.welcome || 'Selamat datang, @user!'
+            : chat.sBye || this.bye || conn.bye || 'Selamat tinggal, @user!'
+        const text = template
+          .replaceAll('@subject', groupMetadata.subject || (await this.getName(id).catch((_) => '')) || '')
+          .replaceAll('@desc', groupMetadata.desc?.toString() || 'unknown')
+          .replaceAll('@user', '@' + display)
+        await this.sendMessage(id, { text, mentions: [user] }).catch(console.error)
       }
       break
+    }
     case 'promote':
-      text =
-        chat.sPromote ||
-        this.spromote ||
-        conn.spromote ||
-        '@user ```is now Admin```'
-    case 'demote':
-      if (!text)
-        text =
-          chat.sDemote ||
-          this.sdemote ||
-          conn.sdemote ||
-          '@user ```is no longer Admin```'
-      text = text.replace('@user', '@' + participants[0].split('@')[0])
-      if (chat.detect)
-        this.sendMessage(id, { text, mentions: this.parseMention(text) })
+    case 'demote': {
+      if (!chat.detect) break
+      for (const participant of list) {
+        const user = participantJid(participant)
+        if (!user) continue
+        const template =
+          action === 'promote'
+            ? chat.sPromote || this.spromote || conn.spromote || '@user sekarang admin'
+            : chat.sDemote || this.sdemote || conn.sdemote || '@user sekarang bukan admin'
+        const text = template.replaceAll('@user', '@' + participantDisplay(participant))
+        await this.sendMessage(id, { text, mentions: [user] }).catch(console.error)
+      }
       break
+    }
   }
 }
 
@@ -770,30 +827,54 @@ export async function messagesUpdate(updates) {
 
 export async function presenceUpdate(presenceUpdate) {
   const id = presenceUpdate.id
-  const nouser = Object.keys(presenceUpdate?.presences || {})
-  const status = presenceUpdate.presences[nouser]?.lastKnownPresence
-  const user = global.db?.data?.users?.[nouser[0]]
+  const sender = Object.keys(presenceUpdate?.presences || {})[0]
+  const status = presenceUpdate.presences?.[sender]?.lastKnownPresence
+  if (!sender || status !== 'composing') return
 
-  if (user?.afk && status === 'composing' && user.afk > -1) {
-    if (user.banned) {
-      user.afk = -1
-      user.afkReason = 'User Banned Afk'
-      return
+  // Presence bisa datang sebagai LID sementara data AFK tersimpan di
+  // bawah nomornya, atau sebaliknya. Cek semua bentuk yang dikenal.
+  const users = global.db?.data?.users || {}
+  let user = users[sender]
+  if (!user || !(user.afk > -1)) {
+    for (const form of cachedJidForms(this, sender)) {
+      if (users[form]?.afk > -1) {
+        user = users[form]
+        break
+      }
     }
-
-    await console.log('AFK - TICK')
-    const username = nouser[0].split('@')[0]
-    const timeAfk = new Date() - user.afk
-    const caption = `\n@${username} berhenti afk, dia sedang mengetik\n\nAlasan: ${
-      user.afkReason ? user.afkReason : 'No Reason'
-    }\nSelama ${timeAfk.toTimeString()} Yang Lalu\n`
-
-    this.reply(id, caption, null, {
-      mentions: this.parseMention(caption)
-    })
-    user.afk = -1
-    user.afkReason = ''
   }
+  if (!user || !(user.afk > -1)) return
+
+  if (user.banned) {
+    user.afk = -1
+    user.afkReason = 'User Banned Afk'
+    return
+  }
+
+  console.log('AFK - TICK')
+  // Mention harus nomor asli hasil resolve LID. Digit LID bukan nomor
+  // telepon; kalau PN tidak ketemu, pakai nama saja tanpa mention.
+  const mention = await mentionFor(this, sender, user.name)
+  const timeAfk = Math.max(0, new Date() - user.afk)
+  const duration =
+    [
+      [Math.floor(timeAfk / 86400000), 'day(s)'],
+      [Math.floor(timeAfk / 3600000) % 24, 'hour(s)'],
+      [Math.floor(timeAfk / 60000) % 60, 'minute(s)'],
+      [Math.floor(timeAfk / 1000) % 60, 'second(s)']
+    ]
+      .filter(([value]) => value)
+      .map(([value, unit]) => `${value} ${unit}`)
+      .join(' ') || '0 second(s)'
+  const caption = `\n${mention.text} berhenti afk, dia sedang mengetik\n\nAlasan: ${
+    user.afkReason ? user.afkReason : 'No Reason'
+  }\nSelama ${duration} Yang Lalu\n`
+
+  user.afk = -1
+  user.afkReason = ''
+  await this.reply(id, caption, null, {
+    mentions: mention.mentions
+  })
 }
 
 export async function deleteUpdate(message) {
@@ -1049,8 +1130,8 @@ global.dfail = (type, m, conn) => {
     premium: 'This command is only for _*Premium*_ members!',
     group: 'This command can only be used in groups!',
     private: 'This command can only be used in Private Chat!',
-    admin: 'This command is only for *Admin* group!',
-    botAdmin: 'Make bot as *Admin* to use this command!',
+    admin: 'Perintah ini hanya untuk *admin grup*!',
+    botAdmin: 'Bot bukan admin di grup ini. Jadikan bot admin dulu untuk memakai perintah ini!',
     unreg:
       'Silahkan daftar untuk menggunakan fitur ini dengan cara mengetik:\n\n*#daftar nama.umur*\n\nContoh: *#daftar Manusia.16*',
     restrict: 'This feature is *disabled*!'

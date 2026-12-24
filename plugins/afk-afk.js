@@ -1,10 +1,16 @@
-let handler = async (m, { text }) => {
+import { mentionFor } from '../lib/lid.js'
+
+let handler = async (m, { conn, text }) => {
   let user = global.db.data.users[m.sender]
-  user.afk = + new Date
+  user.afk = +new Date
   user.afkReason = text
-  m.reply(`
-${conn.getName(m.sender)} sekarang telah AFK dengan alasan ${text ? ': ' + text : ''}
-`)
+  // Mention pakai nomor asli hasil resolve LID, bukan digit LID-nya.
+  const mention = await mentionFor(conn, m.sender, m.name || user.name)
+  await m.reply(
+    `\n${mention.text} sekarang telah AFK${text ? ' dengan alasan : ' + text : ''}\n`,
+    null,
+    { mentions: mention.mentions }
+  )
 }
 handler.help = ['afk']
 handler.tags = ['main']
