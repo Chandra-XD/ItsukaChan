@@ -4,6 +4,7 @@ import {
     fetchLatestBaileysVersion
 } from '@whiskeysockets/baileys'
 import fs from 'fs'
+import P from 'pino'
 import { makeWASocket } from '../lib/simple.js'
 import { installJadibotLimits } from '../lib/jadibot.js'
 import {
@@ -52,6 +53,17 @@ let handler = async (m, { conn, text }) => {
 
     const authFile = './jadibot/' + number
     fs.mkdirSync('./jadibot', { recursive: true })
+    // Sesi yang belum terdaftar dari percobaan pairing sebelumnya
+    // dibuang dulu, pairing selalu mulai dari sesi bersih.
+    try {
+        const credsPath = authFile + '/creds.json'
+        if (fs.existsSync(credsPath)) {
+            const oldCreds = JSON.parse(fs.readFileSync(credsPath, 'utf8'))
+            if (!oldCreds.registered) fs.rmSync(authFile, { recursive: true, force: true })
+        }
+    } catch {
+        fs.rmSync(authFile, { recursive: true, force: true })
+    }
 
     const start = async (attempt = 0) => {
         const { state, saveCreds } = await useMultiFileAuthState(authFile)
@@ -60,8 +72,9 @@ let handler = async (m, { conn, text }) => {
             version,
             printQRInTerminal: false,
             auth: state,
-            browser: ['ItsukaChan', 'Safari', '3.1.0'],
-            receivedPendingNotifications: false,
+            browser: ['Ubuntu', 'Chrome', '20.0.0'],
+            logger: P({ level: 'silent' }),
+            markOnlineOnConnect: true,
             syncFullHistory: false
         })
         installJadibotLimits(sock)
@@ -77,6 +90,7 @@ let handler = async (m, { conn, text }) => {
         sock.ev.on('creds.update', saveCreds)
 
         let opened = false
+        let closingByExpiry = false
         let pairingTimer = null
         let expiryTimer = null
         const clearTimers = () => {
@@ -107,6 +121,7 @@ let handler = async (m, { conn, text }) => {
                     expiryTimer = setTimeout(async () => {
                         if (opened) return
                         await m.reply('Kode pairing jadibot sudah kedaluwarsa. Ketik .jadibot ' + number + ' untuk minta kode baru.')
+                        closingByExpiry = true
                         try { sock.ws.close() } catch {}
                     }, 180000)
                 } catch (e) {
@@ -114,11 +129,12 @@ let handler = async (m, { conn, text }) => {
                     await m.reply('Gagal meminta kode pairing untuk nomor ' + number + '. Pastikan nomornya aktif di WhatsApp, lalu ketik .jadibot ' + number + ' lagi.')
                     try { sock.ws.close() } catch {}
                 }
-            }, 5000)
+            }, 8000)
         }
 
         sock.ev.on('connection.update', async (update) => {
             const { connection, lastDisconnect } = update
+            console.log('[jadibot]', number, 'connection.update', connection || '-', lastDisconnect?.error?.output?.statusCode || '')
             if (connection === 'open') {
                 opened = true
                 clearTimers()
@@ -135,7 +151,12 @@ let handler = async (m, { conn, text }) => {
                 }
                 // Sesi yang belum terdaftar tidak disambung ulang diam-diam,
                 // supaya kode pairing tidak terkirim berulang-ulang.
-                if (!opened && !state.creds.registered) return
+                if (!opened && !state.creds.registered) {
+                    if (!closingByExpiry) {
+                        await m.reply('Pairing jadibot gagal tersambung' + (statusCode ? ' (kode ' + statusCode + ')' : '') + '. Ketik .jadibot ' + number + ' untuk minta kode baru, lalu segera masukkan kodenya.')
+                    }
+                    return
+                }
                 if (attempt < 5) {
                     await m.reply('Koneksi jadibot terputus, menyambung ulang...')
                     setTimeout(() => start(attempt + 1).catch(e => console.log('[jadibot] reconnect gagal:', e)), 3000)
