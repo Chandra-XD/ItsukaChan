@@ -100,7 +100,7 @@ let handler = async (m, { conn, text, isROwner, command }) => {
             '*[ JADI BOT ]*\n' +
             'Nomor mana yang mau jadi bot?\n\n' +
             'Ketik: .jadibot 6281234567890\n' +
-            'Pakai nomor WhatsApp tujuan format internasional, tanpa tanda +.\n' +
+            'Pakai nomor WhatsApp kamu sendiri format internasional, tanpa tanda +.\n' +
             'Nanti bot mengirim kode pairing untuk dimasukkan di WhatsApp nomor itu.\n' +
             'Fitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri.'
         )
@@ -110,15 +110,13 @@ let handler = async (m, { conn, text, isROwner, command }) => {
             'Nomornya tidak valid. Pakai format internasional 10-15 digit, contoh: .jadibot 6281234567890'
         )
     }
-    if (!isROwner) {
-        const senderPn =
-            await resolvePnJid(conn, m.sender) ||
-            await resolvePnJid(conn, m.participantAlt) ||
-            await resolvePnJid(conn, m.key?.participantAlt)
-        const senderNumber = senderPn ? senderPn.split('@')[0] : ''
-        if (!jadibotTargetAllowed(isROwner, senderNumber, number)) {
-            return m.reply('Jadibot hanya bisa memakai nomor kamu sendiri. Ketik .jadibot dengan nomor WhatsApp yang kamu pakai mengirim command ini.')
-        }
+    const senderPn =
+        await resolvePnJid(conn, m.sender) ||
+        await resolvePnJid(conn, m.participantAlt) ||
+        await resolvePnJid(conn, m.key?.participantAlt)
+    const senderNumber = senderPn ? senderPn.split('@')[0] : ''
+    if (!jadibotTargetAllowed(senderNumber, number)) {
+        return m.reply('Jadibot hanya bisa memakai nomor kamu sendiri. Ketik .jadibot dengan nomor WhatsApp yang kamu pakai mengirim command ini.')
     }
     for (const sock of global.conns.values()) {
         if (sock?.user?.id?.split('@')[0] === number) {
