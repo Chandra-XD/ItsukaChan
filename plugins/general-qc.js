@@ -236,11 +236,10 @@ let handler = async (m, { conn, text }) => {
 	if (text.length > 1000) throw 'Teksnya kepanjangan, maksimal 1000 karakter ya.'
 
 	const date = new Date().toLocaleDateString('id', { day: 'numeric', month: 'numeric', year: 'numeric' })
-	const pack = `Created by ItsukaBot-Md\n\nOwner : Chandra 3.07\nPanther collab : Rico2378, Skigem Pack`
 
 	try {
 		const buffer = await renderQuote({ name: author.name, text, reply, avatar: author.avatar })
-		const sticker = await new Sticker(buffer, { type: 'full', pack, author: date }).toMessage()
+		const sticker = await new Sticker(buffer, { type: 'full', pack: global.wm || '', author: date }).toMessage()
 		return conn.sendMessage(m.chat, sticker, { quoted: m })
 	} catch (e) {
 		console.log('[qc] gagal render:', e)

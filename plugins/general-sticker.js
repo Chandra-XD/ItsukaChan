@@ -186,6 +186,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 		else if (!['audio', 'gif', 'biasa', 'tidak', 'nggak', 'gak', 'no', 'langsung', 'batal'].includes(a.toLowerCase())) rest.push(a)
 	}
 	let [packname, ...authorParts] = rest.join(' ').split('|')
+	if (!packname) packname = global.wm || ''
 	const author = (authorParts || []).join('|')
 
 	try {
@@ -439,7 +440,7 @@ async function mp4ToWebp(file, stickerMetadata) {
 
 async function addExif(webpSticker, packname, author, categories = [''], extra = {}) {
   const img = new webp.Image();
-  const json = { 'sticker-pack-id': 'Chandra XD 3.07', 'sticker-pack-name': packname, 'sticker-pack-publisher': author, 'emojis': categories, ...extra };
+  const json = { 'sticker-pack-id': global.wm || '', 'sticker-pack-name': packname, 'sticker-pack-publisher': author, 'emojis': categories, ...extra };
   let exifAttr = Buffer.from([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00]);
   let jsonBuffer = Buffer.from(JSON.stringify(json), 'utf8');
   let exif = Buffer.concat([exifAttr, jsonBuffer]);

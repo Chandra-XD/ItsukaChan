@@ -11,7 +11,7 @@ let handler = async (m, { conn }) => {
       txt += `	◦  *Updated* : ${moment(json.updated_at).format('DD/MM/YY - HH:mm:ss')}\n`
       txt += `	◦  *Url* : ${json.html_url}\n\n`
       txt += `	   ${json.forks_count} Forks · ${json.stargazers_count} Stars · ${json.open_issues_count} Issues\n\n`
-      txt += ``+ packname + ` ` + author +``
+      txt += global.wm || ''
    await m.reply(txt)
 }
 handler.help = ['sc']

@@ -116,7 +116,7 @@ async function renderTextSticker(text, animated) {
 
 async function addExif(webpSticker, packname, author) {
 	const img = new webp.Image()
-	const json = { 'sticker-pack-id': 'Chandra XD 3.07', 'sticker-pack-name': packname, 'sticker-pack-publisher': author, 'emojis': [''] }
+	const json = { 'sticker-pack-id': global.wm || '', 'sticker-pack-name': packname, 'sticker-pack-publisher': author, 'emojis': [''] }
 	let exifAttr = Buffer.from([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00])
 	let jsonBuffer = Buffer.from(JSON.stringify(json), 'utf8')
 	let exif = Buffer.concat([exifAttr, jsonBuffer])
@@ -133,11 +133,10 @@ let handler = async (m, { text, command }) => {
 
 	let d = new Date
 	let date = d.toLocaleDateString('id', { day: 'numeric', month: 'numeric', year: 'numeric' })
-	let pack = `Created by ItsukaBot-Md\n\nOwner : Chandra 3.07\nPanther collab : Rico2378, Skigem Pack`
 
 	try {
 		const sticker = await renderTextSticker(text, command === 'attp')
-		return m.reply(await addExif(sticker, pack, date))
+		return m.reply(await addExif(sticker, global.wm || '', date))
 	} catch (e) {
 		console.log('[attp] gagal render:', e?.stderr || e)
 		throw 'Gagal bikin stiker teksnya. Coba teks yang lebih pendek ya.'

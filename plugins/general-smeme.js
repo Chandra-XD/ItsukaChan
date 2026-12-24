@@ -9,7 +9,6 @@ import crypto from 'crypto'
 const execFileAsync = promisify(execFile)
 
 const date = new Date().toLocaleDateString('id', { day: 'numeric', month: 'numeric', year: 'numeric' })
-const pack = 'Created by ItsukaBot-Md\n\nOwner : Chandra 3.07\nPanther collab : Rico2378, Skigem Pack'
 
 function wrapText(value, maxChars) {
     const words = String(value || '').trim().replace(/\s+/g, ' ').toUpperCase().split(' ').filter(Boolean)
@@ -128,7 +127,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
     try {
         const meme = await makeMemePng(image, top, bottom)
-        const sticker = await new Sticker(meme, { type: 'full', pack, author: date }).toMessage()
+        const sticker = await new Sticker(meme, { type: 'full', pack: global.wm || '', author: date }).toMessage()
         return conn.sendMessage(m.chat, sticker, { quoted: m })
     } catch (e) {
         console.log('[smeme] gagal membuat meme:', e?.stderr || e)

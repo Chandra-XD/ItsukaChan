@@ -43,12 +43,11 @@ global.urlnya = 'https://pnggilajacn.my.id'
 global.dtc = 'ᴄᴀʟʟ ᴏᴡɴᴇʀ'
 global.phn = '+62 818-8288-4550'
 
-// Sticker WM
-global.packname = `ItsukaBot-Md`
-global.author = `© 2021-2025`
+// Watermark stiker & kredit bot. Ganti di sini saja,
+// semua plugin stiker mengambil dari sini.
+global.wm = `Powered by https://pnggilajacn.my.id`
 
 // Random
-global.wm = `Powered by https://pnggilajacn.my.id`
 global.doc = pickRandom([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',

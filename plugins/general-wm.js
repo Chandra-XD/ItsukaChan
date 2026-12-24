@@ -20,7 +20,7 @@ let handler = async (m, { conn, text }) => {
   if (!img?.length) img = await m.quoted.download?.().catch(() => null)
   if (!img?.length) throw 'Gagal download stikernya.'
 
-  const stiker = await addExif(img, packname || '', author || '')
+  const stiker = await addExif(img, packname || global.wm || '', author || '')
   if (!audioMsg) {
     return conn.sendMessage(m.chat, { sticker: stiker }, { quoted: m })
   }
@@ -197,7 +197,7 @@ async function sendAudioSticker(conn, m, stickerBuffer, audioMsg) {
 async function addExif(webpSticker, packname, author, categories = [''], extra = {}) {
   const img = new webp.Image()
   const json = {
-    'sticker-pack-id': 'Chandra XD 3.07',
+    'sticker-pack-id': global.wm || '',
     'sticker-pack-name': packname,
     'sticker-pack-publisher': author,
     emojis: categories,
