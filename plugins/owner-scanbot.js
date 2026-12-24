@@ -37,7 +37,7 @@ let handler = async (m, { conn, text }) => {
             'Ketik: .jadibot 6281234567890\n' +
             'Pakai nomor WhatsApp tujuan format internasional, tanpa tanda +.\n' +
             'Nanti bot mengirim kode pairing untuk dimasukkan di WhatsApp nomor itu.\n' +
-            'Fitur jadibot hanya downloader, batas file 25 MB.'
+            'Fitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri.'
         )
     }
     if (!/^[1-9][0-9]{9,14}$/.test(number)) {
@@ -134,7 +134,7 @@ let handler = async (m, { conn, text }) => {
                             '3. Pilih Tautkan dengan nomor telepon saja\n' +
                             '4. Masukkan kode di atas\n\n' +
                             'Kode hanya berlaku sebentar. Kalau kedaluwarsa, ketik .jadibot ' + number + ' lagi.\n' +
-                            'Fitur jadibot hanya downloader, batas file 25 MB.'
+                            'Fitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri.'
                     }, { quoted: m })
                     if (expiryTimer) clearTimeout(expiryTimer)
                     expiryTimer = setTimeout(cancelPairing, 180000)
@@ -153,7 +153,7 @@ let handler = async (m, { conn, text }) => {
                 opened = true
                 clearTimers()
                 global.conns.set(m.sender, sock)
-                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}\nFitur jadibot hanya downloader, batas file 25 MB. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
+                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}\nFitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
             }
             if (connection === 'close') {
                 clearTimers()
