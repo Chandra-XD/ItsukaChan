@@ -7,19 +7,24 @@ let handler = async (m, { conn, args, usedPrefix: _p, command }) => {
 	if (!/(?:https?:\/\/)?(?:www\.|vm\.|vt\.|t\.)?tiktok\.com\/[^\s&]+/i.test(args[0])) throw 'Invalid URL'
 	await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } })
 	let data = await tiktokDl(args[0])
-	if (data?.images?.length) {
+	let audioOnly = args.slice(1).some(v => /^-?audio$/i.test(v))
+	if (audioOnly) {
+		let music = data.music_info?.play || abs(data.music)
+		if (!music) throw 'Audio tidak tersedia untuk video ini'
+		await conn.sendMessage(m.chat, { audio: { url: music }, mimetype: 'audio/mpeg', fileName: `${data.music_info?.title || 'tiktok-audio'}.mp3` }, { quoted: m })
+	} else if (data?.images?.length) {
 		for (let x = 0; x < data.images.length; x++) {
 			let capt = x == 0 ? data.title : ''
 			await conn.sendMessage(m.chat, { image: { url: data.images[x] }, caption: capt }, { quoted: m })
 		}
 		if (data.music) {
-			await conn.sendMessage(m.chat, { audio: { url: abs(data.music) }, mimetype: 'audio/mpeg' }, { quoted: m }).catch(() => {})
+			await conn.sendMessage(m.chat, { audio: { url: data.music_info?.play || abs(data.music) }, mimetype: 'audio/mpeg' }, { quoted: m }).catch(() => {})
 		}
 	} else {
 		let hd = /-?hd$/i.test(args[1] || '')
 		let vid = abs(hd && data.hdplay ? data.hdplay : data.play)
 		let desc = `${formatK(data.digg_count)} Likes, ${formatK(data.comment_count)} Comments. TikTok video from ${data.author?.nickname || '-'} (@${data.author?.unique_id || '-'}): "${data.title || ''}". ${data.music_info?.title || ''}.`
-		let buttons = [{ buttonText: { displayText: 'Audio' }, buttonId: `${_p}tomp3` }]
+		let buttons = [{ buttonText: { displayText: 'Audio' }, buttonId: `${_p + command} ${args[0]} -audio` }]
 		if (!hd && data.hdplay) buttons.push({ buttonText: { displayText: 'HD Quality' }, buttonId: `${_p + command} ${args[0]} -hd` })
 		await conn.sendMessage(m.chat, { video: { url: vid }, caption: desc, buttons }, { quoted: m })
 	}
