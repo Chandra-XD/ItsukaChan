@@ -31,15 +31,48 @@ const cache = globalThis.__rvoViewOnceCache
 
 let handler = async (m, { conn }) => {
   ensureListener(conn)
+  // Sama seperti readviewonce sitara: wajib reply media
+  // audio/gambar/video, lalu pastikan media itu view once.
   if (!m.quoted) throw 'Reply pesan view once-nya dulu ya.'
   trimCache()
 
   const quotedId = m.quoted.id
   let cached = quotedId ? cache.get(quotedId) : null
+  const quotedMsgType = m.quoted?.mtype
+  const rawContent =
+    m.quoted?.[quotedMsgType] || m.quoted?.message?.[quotedMsgType] || m.quoted
+  const rawQuoted = m.msg?.contextInfo?.quotedMessage
+  const isViewOnce = Boolean(
+    rawContent?.viewOnce ||
+      m.quoted?.viewOnce ||
+      m.quoted?.message?.viewOnceMessage ||
+      m.quoted?.message?.viewOnceMessageV2 ||
+      m.quoted?.message?.viewOnceMessageV2Extension ||
+      rawQuoted?.viewOnceMessage ||
+      rawQuoted?.viewOnceMessageV2 ||
+      rawQuoted?.viewOnceMessageV2Extension ||
+      // Quoted WhatsApp kadang polos tanpa flag viewOnce sama sekali;
+      // kalau id-nya ada di cache tangkapan, itu bukti view once.
+      cached
+  )
+  const quotedType = MEDIA_TYPES.includes(quotedMsgType)
+    ? quotedMsgType
+    : cached?.type ||
+      collectMedia(rawQuoted || m.quoted?.message || {})[0]?.type ||
+      null
+  if (!quotedType) {
+    throw 'Reply pesan view once (audio/gambar/video) dulu ya.'
+  }
+  if (!isViewOnce) {
+    // Flag-nya bisa hilang di quoted, jadi jangan langsung ditolak:
+    // pesan aslinya di store masih mungkin view once. Penolakan
+    // final dilakukan di bawah kalau memang bukan view once.
+    console.log('[rvo] flag viewOnce tidak ada di quoted, cek store/cache')
+  }
   // Cadangan kalau stanzaId quoted tidak cocok dengan id cache:
   // view once terakhir di chat yang sama, tipe sama, masih baru.
-  if (!cached && m.quoted.viewOnce) {
-    cached = latestInChat(m.chat, m.quoted.mtype)
+  if (!cached && isViewOnce) {
+    cached = latestInChat(m.chat, quotedType)
     if (cached)
       console.log(
         '[rvo] cache id tidak cocok, pakai view once terakhir di chat ini id=',
@@ -56,7 +89,10 @@ let handler = async (m, { conn }) => {
       cached.type,
       'sumber= cache'
     )
-    return sendMedia(conn, m, cached.type, cached.buffer, cached)
+    return sendMedia(conn, m, cached.type, cached.buffer, {
+      ...cached,
+      caption: m.quoted?.text || cached.caption || ''
+    })
   }
 
   const { media, type, source, debug } = await findViewOnceMedia(m, conn)
@@ -81,20 +117,21 @@ let handler = async (m, { conn }) => {
     media || (cached?.media ? reviveBuffers(cached.media) : null)
   const targetType = type || cached?.type
   if (!target || !targetType) {
+    if (!isViewOnce) throw 'Reply pesan view once-nya dulu ya.'
     throw 'Medianya sudah tidak ada di bot, jadi tidak bisa dibuka. Kirim ulang view once-nya, lalu reply pakai .rvo ya.'
   }
 
-  const buffer = await downloadMedia(conn, target, targetType)
-  if (!buffer?.length) throw 'Gagal download media view once-nya.'
+  const buffer = await downloadMedia(conn, target, targetType).catch(
+    () => null
+  )
+  if (!buffer?.length) throw 'Gagal mengunduh media sekali lihat.'
   return sendMedia(conn, m, targetType, buffer, {
-    caption: target.caption || cached?.caption || '',
-    mimetype: target.mimetype || cached?.mimetype,
-    ptt: target.ptt ?? cached?.ptt
+    caption: m.quoted?.text || target.caption || cached?.caption || ''
   })
 }
-handler.help = ['rvo']
+handler.help = ['readviewonce', 'rvo']
 handler.tags = ['tools']
-handler.command = /^(retrieve|rvo)$/i
+handler.command = /^(readviewonce|rvo|retrieve)$/i
 
 // Tangkap view once begitu masuk, sebelum dikutip WhatsApp jadi polos.
 // Jalur utama: listener event socket sendiri, dipasang sekali per
@@ -237,8 +274,7 @@ function sendMedia(conn, m, type, buffer, { caption, mimetype, ptt } = {}) {
     m.chat,
     {
       audio: buffer,
-      mimetype: mimetype || 'audio/ogg; codecs=opus',
-      ptt: !!ptt
+      mimetype: 'audio/mpeg'
     },
     { quoted: m }
   )
@@ -274,22 +310,20 @@ async function findViewOnceMedia(m, conn) {
     sources.push(['quoted', { [quoted.mtype]: quoted }])
   }
 
-  let fallback = null
   let candidates = 0
   for (const [source, src] of sources) {
     for (const cand of collectMedia(src)) {
       if (!(cand.media.url || cand.media.directPath)) continue
       candidates++
-      const found = {
+      if (!cand.viewOnce) continue
+      return {
         media: reviveBuffers(cand.media),
         type: cand.type,
-        source
+        source,
+        debug: `kandidat=${candidates}`
       }
-      if (cand.viewOnce) return { ...found, debug: `kandidat=${candidates}` }
-      fallback = fallback || found
     }
   }
-  if (fallback) return { ...fallback, debug: `kandidat=${candidates}` }
   return {
     media: null,
     type: null,
