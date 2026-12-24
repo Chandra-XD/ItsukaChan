@@ -1,36 +1,99 @@
-import cheerio from 'cheerio'
-import fetch from 'node-fetch'
-import { lookup } from 'mime-types'
-import { URL_REGEX } from '@whiskeysockets/baileys'
+import axios from 'axios'
+import * as cheerio from 'cheerio'
 
-let handler = async (m, { conn, text }) => {
-	text = text.endsWith('SMH') ? text.replace('SMH', '') : text 
-	if (!text) throw 'Input Query / Pinterest Url'
-	let res = await pinterest(text)
-	let mime = await lookup(res)
-	text.match(URL_REGEX) ?
-	    await conn.sendMessage(m.chat, { document: { url: res }, fileName: `Pinterest Downloader`, mimetype: mime, caption: `Succes Download: ${res}`}, { quoted: m}) :
-		// await conn.sendMessage(m.chat, { [mime.split('/')[0]]: { url: res }, caption: `` }, { quoted: m }) :
-	await conn.sendMessage(m.chat, { image: { url: res }, caption: `Result From: ${text.capitalize()}`}, { quoted: m })
+// Downloader Pinterest: scrape halaman hasil expertsphp untuk link pin,
+// label tombol menentukan video / foto. Query teks tetap dicari
+// langsung ke Pinterest.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const PIN_HOST = /^(?:[a-z0-9-]+\.)*(?:pinterest\.[a-z.]+|pin\.it)$/i
+const IMAGE_EXT = /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i
+
+function isPinUrl(text) {
+	let raw = String(text || '').trim()
+	if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw.replace(/^\/+/, '')
+	try { return PIN_HOST.test(new URL(raw).hostname) } catch { return false }
 }
-handler.help = handler.alias = ['pinterest'].map(v => v + ' <query / url>')
+
+function normalize(url) {
+	let raw = String(url || '').trim()
+	if (!raw) throw 'Input *URL*'
+	if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw.replace(/^\/+/, '')
+	let u
+	try { u = new URL(raw) } catch { throw 'Invalid *URL*' }
+	if (!PIN_HOST.test(u.hostname)) throw 'Invalid *URL* (only Pinterest links)'
+	return u.toString()
+}
+
+async function extract(rawUrl) {
+	const url = normalize(rawUrl)
+	const { data } = await axios.post('https://www.expertsphp.com/download.php', new URLSearchParams({ url }).toString(), {
+		timeout: 45000,
+		headers: {
+			'user-agent': UA,
+			'content-type': 'application/x-www-form-urlencoded',
+			origin: 'https://www.expertsphp.com',
+			referer: 'https://www.expertsphp.com/pinterest-downloader/'
+		}
+	})
+	const $ = cheerio.load(data)
+	const videos = [], images = []
+	$('a[href]').each((_, el) => {
+		const href = $(el).attr('href')?.replace(/&amp;/g, '&')
+		if (!href || !/pinimg\.com/i.test(href)) return
+		const label = $(el).text().toLowerCase()
+		if (label.includes('video') || /\.mp4(?:\?|$)/i.test(href)) videos.push(href)
+		else if (label.includes('image') || IMAGE_EXT.test(href)) images.push(href)
+	})
+	const uniqVideos = [...new Set(videos)]
+	// Foto originals paling besar, taruh paling depan.
+	const uniqImages = [...new Set(images)].sort((a, b) => /\/originals\//.test(b) - /\/originals\//.test(a))
+	if (!uniqVideos.length && !uniqImages.length) throw 'Failed to extract media (pin private / link tidak valid?)'
+	return { videos: uniqVideos, images: uniqVideos.length ? [] : uniqImages }
+}
+
+async function searchPin(query) {
+	const { data } = await axios.get('https://www.pinterest.com/resource/BaseSearchResource/get/', {
+		timeout: 30000,
+		headers: { 'user-agent': UA },
+		params: {
+			source_url: `/search/pins/?q=${query}`,
+			data: JSON.stringify({ options: { isPrefetch: false, query, scope: 'pins', no_fetch_context_on_resource: false }, context: {} }),
+			_: Date.now()
+		}
+	})
+	const results = data?.resource_response?.data?.results || []
+	if (!results.length) throw `Query "${query}" not found :/`
+	return results[~~(Math.random() * results.length)].images.orig.url
+}
+
+let handler = async (m, { conn, text, args }) => {
+	text = String(text || '').trim()
+	if (!text) throw 'Input Query / Pinterest Url'
+	await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } })
+
+	try {
+		if (!isPinUrl(args[0])) {
+			const img = await searchPin(text)
+			await conn.sendMessage(m.chat, { image: { url: img }, caption: `Result From: ${text}` }, { quoted: m })
+		} else {
+			const res = await extract(args[0])
+			if (res.videos.length) {
+				await conn.sendMessage(m.chat, { video: { url: res.videos[0] } }, { quoted: m })
+			} else {
+				await conn.sendMessage(m.chat, { image: { url: res.images[0] } }, { quoted: m })
+			}
+		}
+	} catch (e) {
+		await conn.sendMessage(m.chat, { react: { text: '❌', key: m.key } })
+		return m.reply(typeof e === 'string' ? e : `Error: ${e.message}`)
+	}
+	await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
+}
+
+handler.help = ['pinterest'].map(v => v + ' <query / url>')
 handler.tags = ['downloader']
+handler.alias = ['pin', 'pinterest']
 handler.command = /^(pin|pinterest)$/i
 
 export default handler
-
-async function pinterest(query) {
-	if (query.match(URL_REGEX)) {
-	let sv = await (await fetch(`https://www.savepin.app/download.php?url=${query}&lang=en&type=redirect`)).text()
-	let $ = cheerio.load(sv)
-	let data = $('.container').get().map(el => 
-    $(el).find('img').attr('src') || $(el).find('video').attr('src'))
-    return data.find(a => a.startsWith('https:'))
-	} else {
-		let res = await fetch(`https://www.pinterest.com/resource/BaseSearchResource/get/?source_url=%2Fsearch%2Fpins%2F%3Fq%3D${query}&data=%7B%22options%22%3A%7B%22isPrefetch%22%3Afalse%2C%22query%22%3A%22${query}%22%2C%22scope%22%3A%22pins%22%2C%22no_fetch_context_on_resource%22%3Afalse%7D%2C%22context%22%3A%7B%7D%7D&_=1619980301559`)
-		let json = await res.json()
-		let data = json.resource_response.data.results
-		if (!data.length) throw `Query "${query}" not found :/`
-		return data[~~(Math.random() * (data.length))].images.orig.url
-	}
-}
+export { extract as pinterestDl }
