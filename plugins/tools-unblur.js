@@ -1,193 +1,126 @@
-import { Jimp } from "jimp"
-import FormData from "form-data";
-import { TMP } from '../lib/tempfile.js';
+import FormData from 'form-data'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 
-async function processing(urlPath, method) {
-	return new Promise(async (resolve, reject) => {
-		let Methods = ["enhance", "recolor", "dehaze"];
-		Methods.includes(method) ? (method = method) : (method = Methods[0]);
-		let buffer,
-			Form = new FormData(),
-			scheme = "https" + "://" + "inferenceengine" + ".vyro" + ".ai/" + method;
-		Form.append("model_version", 1, {
-			"Content-Transfer-Encoding": "binary",
-			contentType: "multipart/form-data; charset=uttf-8",
-		});
-		Form.append("image", Buffer.from(urlPath), {
-			filename: "enhance_image_body.jpg",
-			contentType: "image/jpeg",
-		});
-		Form.submit(
-			{
-				url: scheme,
-				host: "inferenceengine" + ".vyro" + ".ai",
-				path: "/" + method,
-				protocol: "https:",
-				headers: {
-					"User-Agent": "okhttp/4.9.3",
-					Connection: "Keep-Alive",
-					"Accept-Encoding": "gzip",
-				},
-			},
-			function (err, res) {
-				if (err) reject();
-				let data = [];
-				res
-					.on("data", function (chunk, resp) {
-						data.push(chunk);
-					})
-					.on("end", () => {
-						resolve(Buffer.concat(data));
-					});
-				res.on("error", (e) => {
-					reject();
-				});
-			}
-		);
-	});
-}
-let handler = async (m, { conn, usedPrefix, command }) => {
-	switch (command) {
-		case "unblur":
-		case "hd":
-		case "hdr":
-		case "remini":
-			{
-				conn.enhancer = conn.enhancer ? conn.enhancer : {};
-				if (m.sender in conn.enhancer)
-					throw `Masih ada proses yang belum selesai, mohon tunggu beberapa saat...`
-				let q = m.quoted ? m.quoted : m;
-				let mime = (q.msg || q).mimetype || q.mediaType || "";
-				if (!mime)
-					throw `Fotonya?`
-				if (!/image\/(jpe?g|png)/.test(mime))
-					throw `Mime ${mime} tidak support`
-				else conn.enhancer[m.sender] = true
-				conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
-				let img = await q.download?.();
-				let error;
-				try {
-					const This =  await upscale(img, 2) //await processing(img, "enhance")
-					const tmp = await TMP(img)
-					//conn.sendFile(m.chat, This, "", "_File will be deleted in 60 minutes_ " + tmp, m)
-					//conn.sendFile(m.chat, This.image, "", "", m)
-					conn.sendFile(m.chat, `https://fastrestapis.fasturl.cloud/aiimage/upscale?imageUrl=`+ tmp +`&resize=2`, "", "_File will be deleted in 60 minutes_ " + tmp, m)
-				} catch (er) {
-					error = true
-				} finally {
-					if (error) {
-						m.reply("Proses gagal :(")
-					}
-					delete conn.enhancer[m.sender]
-				}
-			}
-			break
-		case "colorize":
-			{
-				conn.recolor = conn.recolor ? conn.recolor : {};
-				if (m.sender in conn.recolor)
-					throw `Masih ada proses yang belum selesai, mohon tunggu beberapa saat...`
-				let q = m.quoted ? m.quoted : m;
-				let mime = (q.msg || q).mimetype || q.mediaType || "";
-				if (!mime)
-					throw `Fotonya?`
-				if (!/image\/(jpe?g|png)/.test(mime))
-					throw `Mime ${mime} tidak support`
-				else conn.recolor[m.sender] = true
-				conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
-				let img = await q.download?.();
-				let error;
-				try {
-					const This =  await upscale(img, 2) //await processing(img, "recolor")
-					//const tmp = await TMP(This)
-					//conn.sendFile(m.chat, This, "", "_File will be deleted in 60 minutes_ " + tmp, m)
-					conn.sendFile(m.chat, This.image, "", "", m)
-				} catch (er) {
-					error = true
-				} finally {
-					if (error) {
-						m.reply("Proses gagal :(")
-					}
-					delete conn.recolor[m.chat]
-				}
-			}
-			break
-		case "dehaze":
-			{
-				conn.hdr = conn.hdr ? conn.hdr : {};
-				if (m.sender in conn.hdr)
-					throw `Masih ada proses yang belum selesai, mohon tunggu beberapa saat...`
-				let q = m.quoted ? m.quoted : m;
-				let mime = (q.msg || q).mimetype || q.mediaType || "";
-				if (!mime)
-					throw `Fotonya?`
-				if (!/image\/(jpe?g|png)/.test(mime))
-					throw `Mime ${mime} tidak support`
-				else conn.hdr[m.sender] = true
-				conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
-				let img = await q.download?.();
-				let error;
-				try {
-					const This =  await upscale(img, 2) //await processing(img, "dehaze")
-					//const tmp = await TMP(This)
-					//conn.sendFile(m.chat, This, "", "_File will be deleted in 60 minutes_ " + tmp, m)
-					conn.sendFile(m.chat, This.image, "", "", m)
-				} catch (er) {
-					error = true
-				} finally {
-					if (error) {
-						m.reply("Proses gagal :(")
-					}
-					delete conn.hdr[m.sender]
-				}
-			}
-			break
-	}
-}
-handler.command = handler.help = ["unblur", "hd", "remini", "colorize", "dehaze"]
-handler.tags = ["tools"]
-export default handler
+const execFileAsync = promisify(execFile)
 
-
-async function upscale(buffer, size = 2, anime = false) {
+async function imageSize(buffer) {
+  const tmp = path.join(os.tmpdir(), `hd-size-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  await fs.promises.writeFile(tmp, buffer)
   try {
-    return await new Promise((resolve, reject) => {
-      if(!buffer) return reject("undefined buffer input!");
-      if(!Buffer.isBuffer(buffer)) return reject("invalid buffer input");
-      if(!/(2|4|6|8|16)/.test(size.toString())) return reject("invalid upscale size!")
-      Jimp.read(Buffer.from(buffer)).then(image => {
-        const { width, height } = image.bitmap;
-        let newWidth = width * size;
-        let newHeight = height * size;
-        const form = new FormData();
-        form.append("name", "upscale-" + Date.now())
-        form.append("imageName", "upscale-" + Date.now())
-        form.append("desiredHeight", newHeight.toString())
-        form.append("desiredWidth", newWidth.toString())
-        form.append("outputFormat", "png")
-        form.append("compressionLevel", "none")
-        form.append("anime", anime.toString())
-        form.append("image_file", buffer, {
-          filename: "upscale-" + Date.now() + ".png",
-          contentType: 'image/png',
-        })
-        axios.post("https://api.upscalepics.com/upscale-to-size", form, {
-          headers: {
-            ...form.getHeaders(),
-            origin: "https://upscalepics.com",
-            referer: "https://upscalepics.com"
-          }
-        }).then(res => {
-          const data = res.data;
-          if(data.error) return reject("something error from upscaler api!");
-          resolve({
-            status: true,
-            image: data.bgRemoved
-          })
-        }).catch(reject)
-      }).catch(reject)
-    })
-  } catch (e) {
-    return { status: false, message: e };
+    const { stdout } = await execFileAsync('/usr/bin/ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height', '-of', 'csv=p=0', tmp
+    ])
+    const [width, height] = stdout.trim().split(',').map(Number)
+    if (!width || !height) throw new Error('ukuran gambar tidak terbaca')
+    return { width, height }
+  } finally {
+    fs.promises.unlink(tmp).catch(() => {})
   }
 }
+
+async function upscale(buffer, scale = 2) {
+  const { width, height } = await imageSize(buffer)
+  const maxSide = 4096
+  let targetWidth = width * scale
+  let targetHeight = height * scale
+  if (Math.max(targetWidth, targetHeight) > maxSide) {
+    const ratio = maxSide / Math.max(targetWidth, targetHeight)
+    targetWidth = Math.round(targetWidth * ratio)
+    targetHeight = Math.round(targetHeight * ratio)
+  }
+  if (targetWidth <= width && targetHeight <= height) {
+    throw new Error('gambar sudah besar, tidak perlu di-HD-kan lagi')
+  }
+  const name = `upscale-${Date.now()}`
+  const form = new FormData()
+  form.append('name', name)
+  form.append('imageName', name)
+  form.append('desiredHeight', String(targetHeight))
+  form.append('desiredWidth', String(targetWidth))
+  form.append('outputFormat', 'png')
+  form.append('compressionLevel', 'none')
+  form.append('anime', 'false')
+  form.append('image_file', buffer, { filename: `${name}.png`, contentType: 'image/png' })
+
+  const res = await fetch('https://api.upscalepics.com/upscale-to-size', {
+    method: 'POST',
+    headers: {
+      ...form.getHeaders(),
+      origin: 'https://upscalepics.com',
+      referer: 'https://upscalepics.com/'
+    },
+    body: form.getBuffer(),
+    signal: AbortSignal.timeout(120000)
+  })
+  if (!res.ok) throw new Error(`layanan upscale balas ${res.status}`)
+  const data = await res.json().catch(() => null)
+  const url = data?.processed_image_url || data?.bgRemoved
+  if (!url || data?.error) throw new Error('layanan upscale tidak mengembalikan gambar')
+
+  const imgRes = await fetch(url, { signal: AbortSignal.timeout(120000) })
+  if (!imgRes.ok) throw new Error(`gagal ambil hasil upscale (${imgRes.status})`)
+  const result = Buffer.from(await imgRes.arrayBuffer())
+  if (result.length < 1000 || result[0] !== 0x89 || result[1] !== 0x50) {
+    throw new Error('hasil upscale bukan gambar yang valid')
+  }
+  return { buffer: result, from: `${width}x${height}`, to: `${targetWidth}x${targetHeight}` }
+}
+
+async function localFilter(buffer, filter) {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const input = path.join(os.tmpdir(), `hd-in-${stamp}`)
+  const output = path.join(os.tmpdir(), `hd-out-${stamp}.jpg`)
+  await fs.promises.writeFile(input, buffer)
+  try {
+    await execFileAsync('/usr/bin/ffmpeg', [
+      '-y', '-i', input, '-vf', filter, '-frames:v', '1', '-q:v', '2', output
+    ], { timeout: 60000 })
+    return await fs.promises.readFile(output)
+  } finally {
+    fs.promises.unlink(input).catch(() => {})
+    fs.promises.unlink(output).catch(() => {})
+  }
+}
+
+let handler = async (m, { conn, command, text }) => {
+  conn.enhancer = conn.enhancer || {}
+  if (m.sender in conn.enhancer) throw 'Masih ada proses yang belum selesai, mohon tunggu beberapa saat...'
+  const q = m.quoted ? m.quoted : m
+  const mime = (q.msg || q).mimetype || q.mediaType || ''
+  if (!mime) throw 'Fotonya? Reply gambar lalu ketik perintahnya.'
+  if (!/image\/(jpe?g|png|webp)/.test(mime)) throw `Mime ${mime} tidak support, kirim gambar jpeg/png/webp.`
+
+  conn.enhancer[m.sender] = true
+  await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } }).catch(() => {})
+  try {
+    const img = await q.download?.()
+    if (!img?.length) throw new Error('gambarnya sudah tidak ada di bot, kirim ulang gambarnya lalu reply lagi')
+
+    if (command === 'colorize') {
+      const result = await localFilter(img, 'eq=saturation=1.6:contrast=1.05')
+      await conn.sendFile(m.chat, result, 'colorize.jpg', 'Selesai, warnanya dinaikkan.', m)
+    } else if (command === 'dehaze') {
+      const result = await localFilter(img, 'eq=contrast=1.25:brightness=-0.03:saturation=1.15,unsharp=5:5:0.8')
+      await conn.sendFile(m.chat, result, 'dehaze.jpg', 'Selesai, kabutnya dikurangi.', m)
+    } else {
+      const scale = /\b4\b/.test(text || '') ? 4 : 2
+      const { buffer, from, to } = await upscale(img, scale)
+      await conn.sendFile(m.chat, buffer, 'hd.png', `Selesai di-HD-kan ${scale}x, dari ${from} jadi ${to}.`, m)
+    }
+    await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {})
+  } catch (e) {
+    await conn.sendMessage(m.chat, { react: { text: '❌', key: m.key } }).catch(() => {})
+    throw `Proses gagal: ${e.message || e}`
+  } finally {
+    delete conn.enhancer[m.sender]
+  }
+}
+handler.help = ['hd', 'unblur', 'remini', 'colorize', 'dehaze']
+handler.tags = ['tools']
+handler.command = /^(unblur|hd|hdr|remini|colorize|dehaze)$/i
+export default handler
