@@ -8,7 +8,7 @@ let handler = async (m, { conn, text }) => {
   let [packname, ...author] = (text || '').split('|')
   author = (author || []).join('|')
 
-  const { stickerMsg, audioMsg } = quotedSticker(m.quoted)
+  const { stickerMsg, audioMsg } = quotedSticker(m, conn)
   const mime = stickerMsg?.mimetype || m.quoted.mimetype || ''
   if (!stickerMsg && !/webp/.test(mime)) throw 'Reply stiker ya.'
   if (mime && !/webp/.test(mime)) throw 'Reply stiker ya.'
@@ -35,22 +35,98 @@ export default handler
 // Stiker audio bisa datang dalam beberapa bentuk:
 // - quoted stickerMessage yang di dalamnya ada audioMessage
 // - quoted audioStickerMessage (wrapper) berisi stickerMessage
-// Ambil stickerMessage dan audioMessage-nya dari mana pun asalnya.
-function quotedSticker(quoted) {
-  const candidates = [
-    quoted?.mtype === 'stickerMessage' ? quoted : null,
-    quoted?.message?.stickerMessage,
-    quoted?.mediaMessage?.stickerMessage,
-    quoted?.vM?.message?.stickerMessage,
-    quoted?.vM?.message?.audioStickerMessage?.message?.stickerMessage
-  ].filter(Boolean)
-  const stickerMsg = candidates[0] || null
-  const audioMsg =
-    stickerMsg?.audioMessage ||
-    candidates.find((c) => c.audioMessage)?.audioMessage ||
-    quoted?.audioMessage ||
-    null
+// Tapi di pemakaian asli, WhatsApp mengutip stiker audio sebagai
+// stickerMessage polos TANPA audioMessage-nya, jadi audio tidak akan
+// ketemu kalau cuma dicari di quoted. Makanya pesan aslinya juga dicari
+// di store bot (inMemoryStore + conn.chats) pakai id quoted, lalu
+// stickerMessage/audioMessage dicari mendalam di semua sumber itu.
+function quotedSticker(m, conn) {
+  const quoted = m.quoted
+  const rawQuoted = m.msg?.contextInfo?.quotedMessage
+  const sources = [quoted, rawQuoted]
+  try {
+    sources.push(quoted?.vM?.message)
+  } catch {}
+  try {
+    sources.push(quoted?.mediaMessage)
+  } catch {}
+
+  let stickerMsg = null
+  let audioMsg = null
+  for (const src of sources) {
+    stickerMsg = stickerMsg || deepFind(src, 'stickerMessage')
+    audioMsg = audioMsg || deepFind(src, 'audioMessage')
+  }
+  // Quoted-nya sendiri bisa berupa stickerMessage polos.
+  if (!stickerMsg && quoted?.mimetype) stickerMsg = quoted
+  if (!audioMsg && quoted?.audioMessage) audioMsg = quoted.audioMessage
+
+  const audioDiQuoted = !!audioMsg
+  let audioDiAsli = false
+  if (!audioMsg && quoted?.id) {
+    for (const original of originalMessages(conn, quoted.id)) {
+      const foundAudio = deepFind(original?.message, 'audioMessage')
+      if (foundAudio) {
+        audioMsg = foundAudio
+        audioDiAsli = true
+        // Pakai stickerMessage asli juga, mediaKey-nya masih utuh.
+        stickerMsg = deepFind(original?.message, 'stickerMessage') || stickerMsg
+        break
+      }
+    }
+  }
+  console.log(
+    '[wm] quotedType=',
+    quoted?.mtype || Object.keys(rawQuoted || {})[0] || '-',
+    'audioDiQuoted=',
+    audioDiQuoted,
+    'audioDiPesanAsli=',
+    audioDiAsli
+  )
   return { stickerMsg, audioMsg }
+}
+
+// Semua kandidat pesan asli dengan id itu dari store bot. Store bisa
+// menyimpan salinan hasil rekonstruksi quoted (tanpa audio) di samping
+// pesan aslinya, jadi kembalikan semuanya dan biar pemanggil memilih
+// yang benar-benar berisi audioMessage.
+function originalMessages(conn, id) {
+  const out = []
+  try {
+    const mem = conn?.inMemoryStore
+    if (mem?.messages) {
+      for (const list of Object.values(mem.messages)) {
+        const found = list?.get?.(id)
+        if (found) out.push(found)
+      }
+    }
+  } catch {}
+  try {
+    for (const chat of Object.values(conn?.chats || {})) {
+      const found = chat?.messages?.[id]
+      if (found) out.push(found)
+    }
+  } catch {}
+  try {
+    const found = conn?.loadMessage?.(id)
+    if (found) out.push(found)
+  } catch {}
+  return out
+}
+
+// Cari field media secara mendalam, bentuk wrapper apa pun. Lewati
+// contextInfo supaya tidak nyasar ke quotedMessage pesan lain, dan
+// lewati Buffer/Uint8Array (mediaKey dan kawan-kawan).
+function deepFind(obj, key, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 8) return null
+  if (Buffer.isBuffer(obj) || obj instanceof Uint8Array) return null
+  if (obj[key] && typeof obj[key] === 'object') return obj[key]
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'contextInfo' || !v || typeof v !== 'object') continue
+    const found = deepFind(v, key, depth + 1)
+    if (found) return found
+  }
+  return null
 }
 
 async function sendAudioSticker(conn, m, stickerBuffer, audioMsg) {
