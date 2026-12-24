@@ -1,134 +1,150 @@
-import { Sticker } from 'wa-sticker-formatter'
-import cheerio from "cheerio"
-import fetch from "node-fetch"
+import webp from 'node-webpmux'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import crypto from 'crypto'
 
-let handler = async (m, { conn, text, command }) => {
-text = text || m.quoted?.text || m.quoted?.caption || m.quoted?.description || '';
-if (!text) throw `Input *text*`
+const execFileAsync = promisify(execFile)
 
-let d = new Date
-let date = d.toLocaleDateString('id', { day: 'numeric', month: 'numeric', year: 'numeric' })
-let depan = `Created by ItsukaBot-Md\n\nOwner : Chandra 3.07\nPanther collab : Rico2378, Skigem Pack`
-let blakng = date
+// attp/ttp dibuat lokal pakai ffmpeg. Dulu attp ngambil gambar dari
+// bloggif, tapi situsnya sekarang balas 403 (Cloudflare) dari server,
+// form-nya kosong, hasil download kosong, plugin crash jadi "Error".
+// ttp dulu dari picturetopeople, sekalian dibuat lokal biar tidak
+// tergantung situs orang dan tidak ada cookie nempel di kode.
 
-if (command === 'attp') {
-try {
-let stick = await attp(text);
-let ss = await createSticker(false, stick[0].url, depan, blakng )
-m.reply(ss)
-} catch (e) { throw "Error" }
+const FONT_CANDIDATES = [
+	'/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+	'/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+	'/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+	'C:\\Windows\\Fonts\\arialbd.ttf',
+	'/System/Library/Fonts/Supplemental/Arial Bold.ttf'
+]
+
+const COLORS = ['ff3b30', 'ff9500', 'ffcc00', '34c759', '00c7be', '0a84ff', 'bf5af2', 'ff375f']
+
+function findFont() {
+	for (const f of FONT_CANDIDATES) {
+		try {
+			if (fs.existsSync(f)) return f
+		} catch {}
+	}
+	return null
 }
-if (command === 'ttp') {
-try {
-let stick = await ttp(text);
-let ss = await createSticker(false, stick[0].url, depan, blakng )
-m.reply(ss)
-} catch (e) { throw "Error" }
+
+async function runFfmpeg(args) {
+	try {
+		return await execFileAsync('/usr/bin/ffmpeg', args, { timeout: 60_000 })
+	} catch (e) {
+		if (e?.code === 'ENOENT') return execFileAsync('ffmpeg', args, { timeout: 60_000 })
+		throw e
+	}
 }
+
+// Pecah teks jadi baris-baris pendek biar muat di stiker 512x512.
+function wrapText(text) {
+	const maxPerLine = text.length <= 8 ? 8 : text.length <= 24 ? 10 : 14
+	const lines = []
+	for (const paragraph of text.split('\n')) {
+		let line = ''
+		for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+			if (word.length > maxPerLine) {
+				if (line) lines.push(line)
+				for (let i = 0; i < word.length; i += maxPerLine) lines.push(word.slice(i, i + maxPerLine))
+				line = ''
+			} else if (!line) {
+				line = word
+			} else if ((line + ' ' + word).length <= maxPerLine) {
+				line += ' ' + word
+			} else {
+				lines.push(line)
+				line = word
+			}
+		}
+		if (line) lines.push(line)
+	}
+	return lines.length ? lines : [text]
+}
+
+async function renderTextSticker(text, animated) {
+	const lines = wrapText(text)
+	const longest = Math.max(...lines.map(l => l.length))
+	const fontSize = Math.max(28, Math.min(120, Math.floor(460 / (longest * 0.62)), Math.floor(430 / (lines.length * 1.3))))
+	const border = Math.max(3, Math.round(fontSize / 14))
+	const font = findFont()
+	const fontArg = font ? `fontfile='${font.replace(/\\/g, '/').replace(/:/g, '\\:')}':` : ''
+
+	const id = crypto.randomBytes(6).toString('hex')
+	const textFile = path.join(os.tmpdir(), `attp-${id}.txt`)
+	const outFile = path.join(os.tmpdir(), `attp-${id}.webp`)
+	try {
+		await fs.promises.writeFile(textFile, lines.join('\n'))
+		const draw = (color, extra = '') =>
+			`drawtext=${fontArg}textfile='${textFile}':expansion=none:fontsize=${fontSize}:fontcolor=0x${color}` +
+			`:borderw=${border}:bordercolor=black:line_spacing=${Math.round(fontSize * 0.15)}` +
+			`:x=(w-text_w)/2:y=(h-text_h)/2${extra}`
+
+		let filter
+		let input
+		let encode
+		if (animated) {
+			// 8 warna bergantian, tiap warna 0,2 detik, teksnya mantul pelan.
+			const parts = COLORS.map((color, i) => {
+				const start = (i * 0.2).toFixed(1)
+				const end = ((i + 1) * 0.2).toFixed(1)
+				return draw(color, `+12*sin(2*PI*t*1.25):enable='between(t,${start},${end})'`)
+			})
+			filter = `format=rgba,${parts.join(',')},format=yuva420p`
+			input = ['-f', 'lavfi', '-i', 'color=c=black@0.0:s=512x512:r=10:d=1.6']
+			encode = ['-c:v', 'libwebp_anim', '-lossless', '0', '-q:v', '80', '-loop', '0']
+		} else {
+			filter = `format=rgba,${draw('ffffff')},format=yuva420p`
+			input = ['-f', 'lavfi', '-i', 'color=c=black@0.0:s=512x512']
+			encode = ['-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '90']
+		}
+
+		await runFfmpeg(['-y', '-v', 'error', ...input, '-vf', filter, ...encode, outFile])
+		const buffer = await fs.promises.readFile(outFile)
+		if (!buffer.length) throw new Error('hasil render kosong')
+		return buffer
+	} finally {
+		fs.promises.unlink(textFile).catch(() => {})
+		fs.promises.unlink(outFile).catch(() => {})
+	}
+}
+
+async function addExif(webpSticker, packname, author) {
+	const img = new webp.Image()
+	const json = { 'sticker-pack-id': 'Chandra XD 3.07', 'sticker-pack-name': packname, 'sticker-pack-publisher': author, 'emojis': [''] }
+	let exifAttr = Buffer.from([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00])
+	let jsonBuffer = Buffer.from(JSON.stringify(json), 'utf8')
+	let exif = Buffer.concat([exifAttr, jsonBuffer])
+	exif.writeUIntLE(jsonBuffer.length, 14, 4)
+	await img.load(webpSticker)
+	img.exif = exif
+	return img.save(null)
+}
+
+let handler = async (m, { text, command }) => {
+	text = (text || m.quoted?.text || m.quoted?.caption || m.quoted?.description || '').trim()
+	if (!text) throw 'Input *text*'
+	if (text.length > 120) throw 'Teksnya kepanjangan, maksimal 120 karakter ya.'
+
+	let d = new Date
+	let date = d.toLocaleDateString('id', { day: 'numeric', month: 'numeric', year: 'numeric' })
+	let pack = `Created by ItsukaBot-Md\n\nOwner : Chandra 3.07\nPanther collab : Rico2378, Skigem Pack`
+
+	try {
+		const sticker = await renderTextSticker(text, command === 'attp')
+		return m.reply(await addExif(sticker, pack, date))
+	} catch (e) {
+		console.log('[attp] gagal render:', e?.stderr || e)
+		throw 'Gagal bikin stiker teksnya. Coba teks yang lebih pendek ya.'
+	}
 }
 
 handler.help = ['attp', 'ttp']
 handler.tags = ['general']
 handler.command = handler.alias = ['attp', 'ttp']
 export default handler
-
-async function createSticker(img, url, packName, authorName, quality) {
-	let stickerMetadata = {
-		type: 'full',
-		pack: packName,
-		author: authorName,
-		quality
-	}
-	return (new Sticker(img ? img : url, stickerMetadata)).toBuffer()
-}
-
-
-async function ttp(text) {
-    try {
-        const response = await fetch("https://www.picturetopeople.org/p2p/text_effects_generator.p2p/transparent_text_effect", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/102.0.0.0 Safari/537.36",
-                Cookie: "_ga=GA1.2.1667267761.1655982457; _gid=GA1.2.77586860.1655982457; __gads=ID=c5a896288a559a38-224105aab0d30085:T=1655982456:RT=1655982456:S=ALNI_MbtHcmgQmVUZI-a2agP40JXqeRnyQ; __gpi=UID=000006149da5cba6:T=1655982456:RT=1655982456:S=ALNI_MY1RmQtva14GH-aAPr7-7vWpxWtmg; _gat_gtag_UA_6584688_1=1",
-            },
-            body: new URLSearchParams({
-                TextToRender: text,
-                FontSize: "100",
-                Margin: "30",
-                LayoutStyle: "0",
-                TextRotation: "0",
-                TextColor: "ffffff",
-                TextTransparency: "0",
-                OutlineThickness: "3",
-                OutlineColor: "000000",
-                FontName: "Lekton",
-                ResultType: "view",
-            }).toString(),
-        });
-
-        const bodyText = await response.text();
-        const $ = cheerio.load(bodyText);
-        const results = [];
-        $('form[name="MyForm"]').each((index, formElement) => {
-            const resultFile = $(formElement).find('#idResultFile').attr('value');
-            const refTS = $(formElement).find('#idRefTS').attr('value');
-            results.push({
-                url: 'https://www.picturetopeople.org' + resultFile,
-                title: refTS
-            });
-        });
-
-        return results;
-    } catch (error) {
-        console.error('Error:', error);
-        return [];
-    }
-}
-
-async function attp(text) {
-    try {
-        const getidResponse = await fetch("https://id.bloggif.com/text");
-        const getidText = await getidResponse.text();
-        const id = cheerio.load(getidText)("#content > form").attr("action");
-        const options = {
-            method: "POST",
-            headers: {
-                "content-type": "application/x-www-form-urlencoded",
-                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/103.0.0.0 Safari/537.36",
-            },
-            body: new URLSearchParams({
-                target: 1,
-                text: text,
-                glitter_id: Math.floor(Math.random() * 2821),
-                font_id: "lucida_sans_demibold_roman",
-                size: 100,
-                bg_color: "FFFFFF",
-                transparent: 1,
-                border_color: "000000",
-                border_width: 2,
-                shade_color: "000000",
-                shade_width: 1,
-                angle: 0,
-                text_align: "center",
-            }),
-        };
-        const response = await fetch(`https://id.bloggif.com${id}`, options);
-        const bodyText = await response.text();
-        const $ = cheerio.load(bodyText);
-        const entries = [];
-        $('div.box.center a').each((index, element) => {
-            const title = $(element).text();
-            const url = $(element).attr('href');
-            entries.push({
-                title,
-                url: "https://id.bloggif.com" + url
-            });
-        });
-
-        return entries;
-    } catch (error) {
-        console.error('Error:', error);
-        return [];
-    }
-}
