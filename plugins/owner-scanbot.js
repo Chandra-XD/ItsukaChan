@@ -90,7 +90,7 @@ let handler = async (m, { conn, text, isROwner, command }) => {
     for (const [key, sock] of global.conns.entries()) {
         const keyForms = cachedJidForms(conn, key)
         if (sock?.user?.id && keyForms.some((form) => senderForms.has(form))) {
-            return m.reply(`Jadibot kamu sudah terhubung sebagai ${sock.user.id.split('@')[0]}. Satu user hanya boleh satu jadibot aktif.`)
+            return m.reply(`Jadibot kamu sudah terhubung sebagai ${sock.user.id.split('@')[0].split(':')[0]}. Satu user hanya boleh satu jadibot aktif.`)
         }
     }
 
@@ -119,7 +119,7 @@ let handler = async (m, { conn, text, isROwner, command }) => {
         return m.reply('Jadibot hanya bisa memakai nomor kamu sendiri. Ketik .jadibot dengan nomor WhatsApp yang kamu pakai mengirim command ini.')
     }
     for (const sock of global.conns.values()) {
-        if (sock?.user?.id?.split('@')[0] === number) {
+        if (sock?.user?.id?.split('@')[0].split(':')[0] === number) {
             return m.reply(`Nomor ${number} sudah terhubung sebagai jadibot.`)
         }
     }
@@ -229,7 +229,7 @@ let handler = async (m, { conn, text, isROwner, command }) => {
                 opened = true
                 clearTimers()
                 global.conns.set(m.sender, sock)
-                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}\nFitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
+                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0].split(':')[0]}\nFitur jadibot hanya downloader, batas file 25 MB, dan hanya bisa dipakai nomor jadibot itu sendiri. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
             }
             if (connection === 'close') {
                 clearTimers()
