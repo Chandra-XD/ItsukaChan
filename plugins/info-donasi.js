@@ -1,14 +1,34 @@
-import fs from 'fs'
+const saweria = 'https://saweria.co/pnggilajacn'
+const trakteer = 'https://trakteer.id/pnggilajacn'
+// QR donasi menyusul, isi path file atau URL gambar QR di sini
+const qrImage = ''
 
 let handler = async (m, { conn }) => {
-await conn.reply(m.chat, `Kamu bisa donasi di nomor dibawah ini
-Atau menggunakan link saweria
+  let text = `💝 *Donasi*
 
-Axis : 083848947227
-Indosat : 085785705233
-Tree : 08990085223
-Saweria : https://saweria.co/pnggilajacn
-Trakteer : https://trakteer.id/pnggilajacn`, { key: { fromMe: false,participant:"0@s.whatsapp.net", remoteJid: "status@broadcast"}, message: { orderMessage: { itemCount: 2023, status: 200, thumbnail: await conn.resize("https://i.ibb.co/BH1RWcGj/thumbnail.jpg ", 100, 100), surface: 200, message: `Simple WhatsApp Bot`, orderTitle: 'ChandraXD', sellerJid: '0@s.whatsapp.net'}}, contextInfo: { forwardingScore :999, isForwarded: true }, sendEphemeral: true} )
+Kalo bot ini ngebantu, boleh banget traktir kopi biar semangat ngopreknya:
+
+• Saweria: ${saweria}
+• Trakteer: ${trakteer}
+${qrImage ? '\nQR donasi ada di gambar di atas, tinggal scan aja.' : '\nQR donasi menyusul.'}
+
+Nggak wajib kok, pake aja dulu, donasi belakangan juga nggak apa-apa. Terima kasih!`
+  try {
+    await conn.sendHydrated(
+      m.chat,
+      text,
+      global.wm || '',
+      qrImage || null,
+      [saweria, trakteer],
+      ['Saweria', 'Trakteer'],
+      null,
+      null,
+      [],
+      m
+    )
+  } catch {
+    await conn.reply(m.chat, text, m)
+  }
 }
 handler.help = ['donasi']
 handler.tags = ['info']
