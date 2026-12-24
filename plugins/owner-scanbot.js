@@ -1,6 +1,8 @@
-import pkg from '@whiskeysockets/baileys'
-const { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = pkg
-import qrcode from 'qrcode'
+import {
+    DisconnectReason,
+    useMultiFileAuthState,
+    fetchLatestBaileysVersion
+} from '@whiskeysockets/baileys'
 import fs from 'fs'
 import { makeWASocket } from '../lib/simple.js'
 import { installJadibotLimits } from '../lib/jadibot.js'
@@ -10,9 +12,14 @@ import {
 } from '../handler.js'
 
 global.conns = global.conns instanceof Map ? global.conns : new Map()
-const qrAttempts = globalThis.__jadibotQrAttempts || (globalThis.__jadibotQrAttempts = new Map())
 
-let handler = async (m, { conn }) => {
+function normalizeNumber(raw) {
+    let number = String(raw || '').replace(/[^0-9]/g, '')
+    if (number.startsWith('0')) number = '62' + number.slice(1)
+    return number
+}
+
+let handler = async (m, { conn, text }) => {
     if (global.conn?.user?.id && conn.user?.id !== global.conn.user.id) {
         return m.reply('Tidak bisa membuat jadibot dari jadibot lain.')
     }
@@ -21,9 +28,30 @@ let handler = async (m, { conn }) => {
         return m.reply(`Jadibot kamu sudah terhubung sebagai ${existing.user.id.split('@')[0]}.`)
     }
 
-    const authFile = './jadibot/' + String(m.sender).replace(/[^0-9]/g, '')
+    const number = normalizeNumber(text)
+    if (!number) {
+        return m.reply(
+            '*[ JADI BOT ]*\n' +
+            'Nomor mana yang mau jadi bot?\n\n' +
+            'Ketik: .jadibot 6281234567890\n' +
+            'Pakai nomor WhatsApp tujuan format internasional, tanpa tanda +.\n' +
+            'Nanti bot mengirim kode pairing untuk dimasukkan di WhatsApp nomor itu.\n' +
+            'Fitur jadibot hanya downloader, batas file 25 MB.'
+        )
+    }
+    if (!/^[1-9][0-9]{9,14}$/.test(number)) {
+        return m.reply(
+            'Nomornya tidak valid. Pakai format internasional 10-15 digit, contoh: .jadibot 6281234567890'
+        )
+    }
+    for (const sock of global.conns.values()) {
+        if (sock?.user?.id?.split('@')[0] === number) {
+            return m.reply(`Nomor ${number} sudah terhubung sebagai jadibot.`)
+        }
+    }
+
+    const authFile = './jadibot/' + number
     fs.mkdirSync('./jadibot', { recursive: true })
-    qrAttempts.set(m.sender, 0)
 
     const start = async (attempt = 0) => {
         const { state, saveCreds } = await useMultiFileAuthState(authFile)
@@ -48,43 +76,71 @@ let handler = async (m, { conn }) => {
         sock.ev.on('messages.update', messagesUpdate.bind(sock))
         sock.ev.on('creds.update', saveCreds)
 
-        sock.ev.on('connection.update', async (update) => {
-            const { connection, lastDisconnect, qr } = update
-            if (qr) {
-                const count = (qrAttempts.get(m.sender) || 0) + 1
-                qrAttempts.set(m.sender, count)
-                if (count > 5) {
-                    qrAttempts.set(m.sender, 0)
-                    await m.reply('Waktu scan QR sudah habis. Ketik .jadibot lagi kalau mau coba ulang.')
+        let opened = false
+        let pairingTimer = null
+        let expiryTimer = null
+        const clearTimers = () => {
+            if (pairingTimer) clearTimeout(pairingTimer)
+            if (expiryTimer) clearTimeout(expiryTimer)
+            pairingTimer = null
+            expiryTimer = null
+        }
+
+        if (!state.creds.registered) {
+            pairingTimer = setTimeout(async () => {
+                try {
+                    const code = await sock.requestPairingCode(number)
+                    const formatted = (String(code).match(/.{1,4}/g) || []).join('-')
+                    await conn.sendMessage(m.chat, {
+                        text:
+                            '*[ JADI BOT ]*\n' +
+                            `Kode pairing untuk nomor ${number}:\n\n` +
+                            `*${formatted}*\n\n` +
+                            'Masukkan kode ini di WhatsApp nomor tersebut:\n' +
+                            '1. Buka Pengaturan, lalu Perangkat tertaut\n' +
+                            '2. Ketuk Tautkan perangkat\n' +
+                            '3. Pilih Tautkan dengan nomor telepon saja\n' +
+                            '4. Masukkan kode di atas\n\n' +
+                            'Kode hanya berlaku sebentar. Kalau kedaluwarsa, ketik .jadibot ' + number + ' lagi.\n' +
+                            'Fitur jadibot hanya downloader, batas file 25 MB.'
+                    }, { quoted: m })
+                    expiryTimer = setTimeout(async () => {
+                        if (opened) return
+                        await m.reply('Kode pairing jadibot sudah kedaluwarsa. Ketik .jadibot ' + number + ' untuk minta kode baru.')
+                        try { sock.ws.close() } catch {}
+                    }, 180000)
+                } catch (e) {
+                    console.log('[jadibot] requestPairingCode gagal:', e)
+                    await m.reply('Gagal meminta kode pairing untuk nomor ' + number + '. Pastikan nomornya aktif di WhatsApp, lalu ketik .jadibot ' + number + ' lagi.')
                     try { sock.ws.close() } catch {}
-                    return
                 }
-                const image = await qrcode.toBuffer(qr, { scale: 8 })
-                const sent = await conn.sendMessage(m.chat, {
-                    image,
-                    caption: '*[ JADI BOT ]*\nScan QR ini untuk jadi bot sementara.\nFitur jadibot hanya downloader, batas file 25 MB.\n\n1. Klik titik tiga di pojok kanan atas\n2. Ketuk Perangkat tertaut\n3. Scan QR ini\n\nQR berganti tiap sekitar 20 detik.'
-                }, { quoted: m })
-                setTimeout(() => {
-                    conn.sendMessage(m.chat, { delete: sent.key }).catch(() => {})
-                }, 30000)
-            }
+            }, 5000)
+        }
+
+        sock.ev.on('connection.update', async (update) => {
+            const { connection, lastDisconnect } = update
             if (connection === 'open') {
-                qrAttempts.set(m.sender, 0)
+                opened = true
+                clearTimers()
                 global.conns.set(m.sender, sock)
                 await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}\nFitur jadibot hanya downloader, batas file 25 MB. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
             }
             if (connection === 'close') {
+                clearTimers()
                 global.conns.delete(m.sender)
                 const statusCode = lastDisconnect?.error?.output?.statusCode
                 if (statusCode === DisconnectReason.loggedOut) {
-                    await m.reply('Jadibot terputus karena logout. Ketik .jadibot untuk scan ulang.')
+                    await m.reply('Jadibot terputus karena logout. Ketik .jadibot ' + number + ' untuk pairing ulang.')
                     return
                 }
+                // Sesi yang belum terdaftar tidak disambung ulang diam-diam,
+                // supaya kode pairing tidak terkirim berulang-ulang.
+                if (!opened && !state.creds.registered) return
                 if (attempt < 5) {
                     await m.reply('Koneksi jadibot terputus, menyambung ulang...')
                     setTimeout(() => start(attempt + 1).catch(e => console.log('[jadibot] reconnect gagal:', e)), 3000)
                 } else {
-                    await m.reply('Jadibot gagal tersambung setelah beberapa kali coba. Ketik .jadibot untuk coba lagi.')
+                    await m.reply('Jadibot gagal tersambung setelah beberapa kali coba. Ketik .jadibot ' + number + ' untuk coba lagi.')
                 }
             }
         })
@@ -95,6 +151,6 @@ let handler = async (m, { conn }) => {
 }
 handler.help = ['jadibot']
 handler.tags = ['owner']
-handler.command = /^jadibot$/i
+handler.command = /^(jadibot|scanbot)$/i
 handler.private = true
 export default handler
