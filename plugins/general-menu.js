@@ -2,6 +2,7 @@ import { Jimp } from 'jimp'
 import fs from 'fs'
 import PhoneNumber from 'awesome-phonenumber'
 import moment from 'moment-timezone'
+import { commandCooldownMs } from '../lib/command-cooldown.js'
 const {
   downloadContentFromMessage,
   BufferJSON,
@@ -76,8 +77,9 @@ let block = await conn.fetchBlocklist()
 •> *${Object.entries(global.db.data.users).filter(user => user[1].banned).length}* Pengguna Terbanned
 ` */
 let judul = `*INFO ANTISPAM*
-Chat Pribadi : xxx
-Grup : 10 detik
+Delay chat pribadi : ${commandCooldownMs.private / 1000} detik per user
+Delay grup : ${commandCooldownMs.group / 1000} detik per user
+Premium dan owner : tanpa delay
 
 Join grup bot : https://ln.run/3QVf2
 `
@@ -157,7 +159,7 @@ let { key } = await conn.sendMessage(m.chat, { video: { url: `https://github.com
 //  }
   }
 handler.help = ['menu']
-handler.tags = ['main']
+handler.tags = ['general']
 handler.command = /^(m|menu|help|\?)$/i
 export default handler
 

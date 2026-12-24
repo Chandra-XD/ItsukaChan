@@ -4,6 +4,7 @@ import path, { join } from 'path'
 import { fileURLToPath } from 'url'
 import { smsg } from './lib/simple.js'
 import { cachedJidForms, mentionFor } from './lib/lid.js'
+import { checkAndMarkCommandCooldown } from './lib/command-cooldown.js'
 import { unwatchFile, watchFile } from 'fs'
 import fs from 'fs'
 
@@ -566,17 +567,20 @@ export async function handler(chatUpdate) {
           __filename
         }
         try {
+          // Cooldown per user per chat untuk user biasa saja.
+          // Owner dan premium bebas delay. User yang spam diabaikan
+          // diam-diam, user lain di chat yang sama tetap dibalas.
           if (!isOwner && !isPrems) {
-            if (
-              m.isGroup &&
-              new Date() - global.db.data.chats[m.chat].delay < 10000
-            )
-              return
-            if (
-              !m.isGroup &&
-              new Date() - global.db.data.users[m.sender].delay < 6000000
-            )
-              return
+            const forms = [
+              ...senderJids,
+              ...senderJids.flatMap((jid) => cachedJidForms(this, jid))
+            ]
+            const cooldown = checkAndMarkCommandCooldown({
+              chat: m.chat,
+              isGroup: m.isGroup,
+              forms
+            })
+            if (!cooldown.allowed) return
           }
           await plugin.call(this, m, extra)
           if (!isPrems) m.limit = m.limit || plugin.limit || false
@@ -655,9 +659,6 @@ export async function handler(chatUpdate) {
             lastSuccess: m.error != null ? 0 : now
           }
         stat.total += 1
-
-        if (m.isGroup) global.db.data.chats[m.chat].delay = now
-        else global.db.data.users[m.sender].delay = now
 
         stat.last = now
         if (m.error == null) {
