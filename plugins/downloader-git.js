@@ -1,5 +1,4 @@
 import fetch from 'node-fetch'
-import { apivisit } from './kanghit.js'
 
 let handler = async (m, { conn, args }) => {
 	let regex = /(?:https?|git)(?::\/\/|@)github\.com[\/:]([^\/:]+)\/(.+)/i
@@ -14,7 +13,6 @@ let handler = async (m, { conn, args }) => {
 	let mimetype = res.headers.get('content-type')
 	await conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
 	conn.sendMessage(m.chat, { document: { url }, fileName, mimetype }, { quoted: m })
-	await apivisit
 }
 handler.help = handler.alias = ['gitclone'].map(v => v + ' <url>')
 handler.tags = ['downloader']
