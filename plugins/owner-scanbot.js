@@ -6,12 +6,19 @@ import {
 import fs from 'fs'
 import P from 'pino'
 import { makeWASocket } from '../lib/simple.js'
-import { installJadibotLimits, jadibotTargetAllowed } from '../lib/jadibot.js'
-import { cachedJidForms, resolvePnJid } from '../lib/lid.js'
 import {
-    handler as mainHandler,
-    messagesUpdate
-} from '../handler.js'
+    installJadibotLimits,
+    jadibotTargetAllowed,
+    isJadibotConn,
+    isJadibotSelfMessage
+} from '../lib/jadibot.js'
+import { cachedJidForms, resolvePnJid } from '../lib/lid.js'
+
+// Helper logout dan handler utama dimuat segar supaya perubahan
+// lib/handler langsung kepakai jadibot baru tanpa restart bot utama.
+async function freshJadibotLib() {
+    return import('../lib/jadibot.js?update=' + Date.now())
+}
 
 global.conns = global.conns instanceof Map ? global.conns : new Map()
 
@@ -21,7 +28,57 @@ function normalizeNumber(raw) {
     return number
 }
 
-let handler = async (m, { conn, text, isROwner }) => {
+let handler = async (m, { conn, text, isROwner, command }) => {
+    if (/^logoutbot$/i.test(command || '')) {
+        const lib = await freshJadibotLib()
+        // Dari koneksi jadibot sendiri: hanya pemilik nomor itu yang
+        // bisa logout, pesan orang lain sudah diabaikan handler.
+        if (isJadibotConn(conn)) {
+            if (!isJadibotSelfMessage(conn, m)) return
+            const number = lib.jadibotNumberOf(conn)
+            await m.reply('Jadibot nomor ' + number + ' dilogout, session-nya dihapus. Ketik .jadibot ' + number + ' di bot utama untuk pairing ulang.')
+            await lib.destroyJadibot(conn, { logout: true })
+            return
+        }
+        // Dari bot utama: owner bisa logout jadibot nomor tertentu,
+        // user biasa hanya jadibot nomornya sendiri.
+        const target = normalizeNumber(text)
+        const senderPn =
+            await resolvePnJid(conn, m.sender) ||
+            await resolvePnJid(conn, m.participantAlt) ||
+            await resolvePnJid(conn, m.key?.participantAlt)
+        const senderNumber = senderPn ? senderPn.split('@')[0] : ''
+        if (target && !/^[1-9][0-9]{9,14}$/.test(target)) {
+            return m.reply('Nomornya tidak valid. Pakai format internasional 10-15 digit, contoh: .logoutbot 6281234567890')
+        }
+        if (target && !isROwner && target !== senderNumber) {
+            return m.reply('Kamu hanya bisa logout jadibot nomor kamu sendiri.')
+        }
+        let sock = target ? lib.findJadibotByNumber(target) : null
+        if (!sock && !target) {
+            const senderForms = new Set([
+                ...cachedJidForms(conn, m.sender),
+                ...cachedJidForms(conn, m.participantAlt),
+                ...cachedJidForms(conn, m.key?.participantAlt)
+            ])
+            for (const [key, candidate] of global.conns.entries()) {
+                if (cachedJidForms(conn, key).some((form) => senderForms.has(form))) {
+                    sock = candidate
+                    break
+                }
+            }
+            if (!sock && senderNumber) sock = lib.findJadibotByNumber(senderNumber)
+        }
+        const number = target || lib.jadibotNumberOf(sock) || senderNumber
+        if (!sock) {
+            if (number && (isROwner || number === senderNumber) && fs.existsSync('./jadibot/' + number) && lib.removeJadibotSession(number)) {
+                return m.reply('Jadibot nomor ' + number + ' tidak sedang terhubung, session tersimpannya sudah dihapus.')
+            }
+            return m.reply('Tidak ada jadibot aktif yang bisa dilogout. Ketik .logoutbot nomorjadibot, contoh: .logoutbot 6281234567890')
+        }
+        await lib.destroyJadibot(sock, { logout: true })
+        return m.reply('Jadibot nomor ' + number + ' sudah dilogout, koneksinya ditutup dan session-nya dihapus.')
+    }
     if (global.conn?.user?.id && conn.user?.id !== global.conn.user.id) {
         return m.reply('Tidak bisa membuat jadibot dari jadibot lain.')
     }
@@ -96,6 +153,8 @@ let handler = async (m, { conn, text, isROwner }) => {
             syncFullHistory: false
         })
         installJadibotLimits(sock)
+        sock.jadibotNumber = number
+        sock.jadibotAuthFile = authFile
         sock.welcome = 'Hai, @user!\nSelamat datang di grup @subject\n\n@desc'
         sock.bye = 'Selamat tinggal @user!'
         sock.spromote = '@user sekarang admin!'
@@ -103,8 +162,9 @@ let handler = async (m, { conn, text, isROwner }) => {
 
         // Jadibot hanya downloader, jadi event grup/presence/delete
         // bot utama tidak dipasang di koneksi numpangan ini.
-        sock.ev.on('messages.upsert', mainHandler.bind(sock))
-        sock.ev.on('messages.update', messagesUpdate.bind(sock))
+        const freshHandler = await import('../handler.js?update=' + Date.now())
+        sock.ev.on('messages.upsert', freshHandler.handler.bind(sock))
+        sock.ev.on('messages.update', freshHandler.messagesUpdate.bind(sock))
         sock.ev.on('creds.update', saveCreds)
 
         let opened = false
@@ -175,12 +235,23 @@ let handler = async (m, { conn, text, isROwner }) => {
             }
             if (connection === 'close') {
                 clearTimers()
-                global.conns.delete(m.sender)
                 const statusCode = lastDisconnect?.error?.output?.statusCode
+                if (sock.__jadibotDestroyed) return
                 if (statusCode === DisconnectReason.loggedOut) {
-                    await m.reply('Jadibot terputus karena logout. Ketik .jadibot ' + number + ' untuk pairing ulang.')
+                    // User melepas perangkat tertaut sendiri: session
+                    // langsung dihapus, tidak reconnect lagi.
+                    const lib = await freshJadibotLib().catch(() => null)
+                    if (lib) await lib.destroyJadibot(sock)
+                    else {
+                        global.conns.delete(m.sender)
+                        try { fs.rmSync(authFile, { recursive: true, force: true }) } catch {}
+                    }
+                    try {
+                        await conn.reply(m.chat, 'Jadibot nomor ' + number + ' terputus karena perangkat tertaut dilepas. Session-nya sudah dihapus. Ketik .jadibot ' + number + ' untuk pairing ulang.', m)
+                    } catch {}
                     return
                 }
+                global.conns.delete(m.sender)
                 // Sesi yang belum terdaftar tidak disambung ulang diam-diam,
                 // supaya kode pairing tidak terkirim berulang-ulang.
                 if (!opened && !state.creds.registered) {
@@ -202,8 +273,8 @@ let handler = async (m, { conn, text, isROwner }) => {
 
     await start()
 }
-handler.help = ['jadibot']
+handler.help = ['jadibot', 'logoutbot']
 handler.tags = ['owner']
-handler.command = /^(jadibot|scanbot)$/i
+handler.command = /^(jadibot|scanbot|logoutbot)$/i
 handler.private = true
 export default handler

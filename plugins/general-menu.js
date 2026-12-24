@@ -36,7 +36,7 @@ let handler = async (m, { conn, usedPrefix: _p, args, command }) => {
       const unique = [...new Set(downloaders)]
       return conn.reply(
         m.chat,
-        '*MENU JADIBOT*\nFitur hanya downloader.\nBatas file: 25 MB per file.\n\n' +
+        '*MENU JADIBOT*\nFitur hanya downloader.\nBatas file: 25 MB per file.\nKetik ' + _p + 'logoutbot untuk logout dan menghapus session jadibot ini.\n\n' +
           unique.map(help => `> • ${_p}${help}`).join('\n'),
         m
       )

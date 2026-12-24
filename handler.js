@@ -339,7 +339,7 @@ export async function handler(chatUpdate) {
           .split(/\s+/)[0]
           ?.toLowerCase()
         const allowed =
-          /^(m|menu|help|\?)$/i.test(command || '') ||
+          /^(m|menu|help|\?|logoutbot)$/i.test(command || '') ||
           Object.entries(global.plugins || {}).some(
             ([name, plugin]) =>
               jadibotPluginAllowed(name, plugin) &&
@@ -411,7 +411,9 @@ export async function handler(chatUpdate) {
       let plugin = global.plugins[name]
       if (!plugin) continue
       if (plugin.disabled) continue
-      if (jadibot && !jadibotPluginAllowed(name, plugin)) continue
+      // owner-scanbot diizinkan di jadibot hanya supaya pemilik nomor
+      // bisa .logoutbot; membuat jadibot dari jadibot ditolak plugin.
+      if (jadibot && name !== 'owner-scanbot.js' && !jadibotPluginAllowed(name, plugin)) continue
       const __filename = join(___dirname, name)
       if (typeof plugin.all === 'function') {
         try {
