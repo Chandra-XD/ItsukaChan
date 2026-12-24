@@ -3,13 +3,10 @@ const { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = p
 import qrcode from 'qrcode'
 import fs from 'fs'
 import { makeWASocket } from '../lib/simple.js'
+import { installJadibotLimits } from '../lib/jadibot.js'
 import {
     handler as mainHandler,
-    participantsUpdate,
-    groupsUpdate,
-    messagesUpdate,
-    presenceUpdate,
-    deleteUpdate
+    messagesUpdate
 } from '../handler.js'
 
 global.conns = global.conns instanceof Map ? global.conns : new Map()
@@ -39,17 +36,16 @@ let handler = async (m, { conn }) => {
             receivedPendingNotifications: false,
             syncFullHistory: false
         })
+        installJadibotLimits(sock)
         sock.welcome = 'Hai, @user!\nSelamat datang di grup @subject\n\n@desc'
         sock.bye = 'Selamat tinggal @user!'
         sock.spromote = '@user sekarang admin!'
         sock.sdemote = '@user sekarang bukan admin!'
 
+        // Jadibot hanya downloader, jadi event grup/presence/delete
+        // bot utama tidak dipasang di koneksi numpangan ini.
         sock.ev.on('messages.upsert', mainHandler.bind(sock))
-        sock.ev.on('group-participants.update', participantsUpdate.bind(sock))
-        sock.ev.on('groups.update', groupsUpdate.bind(sock))
         sock.ev.on('messages.update', messagesUpdate.bind(sock))
-        sock.ev.on('presence.update', presenceUpdate.bind(sock))
-        sock.ev.on('messages.delete', deleteUpdate.bind(sock))
         sock.ev.on('creds.update', saveCreds)
 
         sock.ev.on('connection.update', async (update) => {
@@ -66,7 +62,7 @@ let handler = async (m, { conn }) => {
                 const image = await qrcode.toBuffer(qr, { scale: 8 })
                 const sent = await conn.sendMessage(m.chat, {
                     image,
-                    caption: '*[ JADI BOT ]*\nScan QR ini untuk jadi bot sementara.\n\n1. Klik titik tiga di pojok kanan atas\n2. Ketuk Perangkat tertaut\n3. Scan QR ini\n\nQR berganti tiap sekitar 20 detik.'
+                    caption: '*[ JADI BOT ]*\nScan QR ini untuk jadi bot sementara.\nFitur jadibot hanya downloader, batas file 25 MB.\n\n1. Klik titik tiga di pojok kanan atas\n2. Ketuk Perangkat tertaut\n3. Scan QR ini\n\nQR berganti tiap sekitar 20 detik.'
                 }, { quoted: m })
                 setTimeout(() => {
                     conn.sendMessage(m.chat, { delete: sent.key }).catch(() => {})
@@ -75,7 +71,7 @@ let handler = async (m, { conn }) => {
             if (connection === 'open') {
                 qrAttempts.set(m.sender, 0)
                 global.conns.set(m.sender, sock)
-                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}`, m)
+                await conn.reply(m.chat, `Berhasil terhubung dengan WhatsApp kamu.\nNomor: ${sock.user.id.split('@')[0]}\nFitur jadibot hanya downloader, batas file 25 MB. Ketik .menu di nomor jadibot untuk daftarnya.`, m)
             }
             if (connection === 'close') {
                 global.conns.delete(m.sender)

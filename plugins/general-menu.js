@@ -3,6 +3,7 @@ import fs from 'fs'
 import PhoneNumber from 'awesome-phonenumber'
 import moment from 'moment-timezone'
 import { commandCooldownMs } from '../lib/command-cooldown.js'
+import { isJadibotConn } from '../lib/jadibot.js'
 const {
   downloadContentFromMessage,
   BufferJSON,
@@ -27,6 +28,19 @@ const defaultMenu = {
 }
 
 let handler = async (m, { conn, usedPrefix: _p, args, command }) => {
+    if (isJadibotConn(conn)) {
+      const downloaders = Object.values(global.plugins || {})
+        .filter(plugin => Array.isArray(plugin?.tags) && plugin.tags.includes('downloader'))
+        .flatMap(plugin => Array.isArray(plugin.help) ? plugin.help : [plugin.help])
+        .filter(Boolean)
+      const unique = [...new Set(downloaders)]
+      return conn.reply(
+        m.chat,
+        '*MENU JADIBOT*\nFitur hanya downloader.\nBatas file: 25 MB per file.\n\n' +
+          unique.map(help => `> • ${_p}${help}`).join('\n'),
+        m
+      )
+    }
     let name = m.pushName || conn.getName(m.sender)
     let d = new Date(new Date + 3600000)
     let locale = 'id'

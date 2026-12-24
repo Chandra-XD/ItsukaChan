@@ -5,6 +5,11 @@ import { fileURLToPath } from 'url'
 import { smsg } from './lib/simple.js'
 import { cachedJidForms, mentionFor } from './lib/lid.js'
 import { checkAndMarkCommandCooldown } from './lib/command-cooldown.js'
+import {
+  isJadibotConn,
+  jadibotPluginAllowed,
+  pluginCommandMatches
+} from './lib/jadibot.js'
 import { unwatchFile, watchFile } from 'fs'
 import fs from 'fs'
 
@@ -322,6 +327,32 @@ export async function handler(chatUpdate) {
 
     if (m.isBaileys) return
     if (m.chat.endsWith('broadcast')) return
+    const jadibot = isJadibotConn(this)
+    if (jadibot && m.text) {
+      const prefixMatch = global.prefix?.exec(m.text)
+      if (prefixMatch) {
+        const command = m.text
+          .slice(prefixMatch[0].length)
+          .trim()
+          .split(/\s+/)[0]
+          ?.toLowerCase()
+        const allowed =
+          /^(m|menu|help|\?)$/i.test(command || '') ||
+          Object.entries(global.plugins || {}).some(
+            ([name, plugin]) =>
+              jadibotPluginAllowed(name, plugin) &&
+              pluginCommandMatches(plugin, command)
+          )
+        if (command && !allowed) {
+          await this.reply(
+            m.chat,
+            'Jadibot ini hanya bisa memakai fitur downloader. Ketik .menu untuk melihat daftar downloader. Batas file 25 MB.',
+            m
+          ).catch(() => {})
+          return
+        }
+      }
+    }
     m.exp += Math.ceil(Math.random() * 10)
     let usedPrefix
     let _user =
@@ -378,6 +409,7 @@ export async function handler(chatUpdate) {
       let plugin = global.plugins[name]
       if (!plugin) continue
       if (plugin.disabled) continue
+      if (jadibot && !jadibotPluginAllowed(name, plugin)) continue
       const __filename = join(___dirname, name)
       if (typeof plugin.all === 'function') {
         try {
