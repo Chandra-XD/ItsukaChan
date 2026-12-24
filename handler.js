@@ -7,6 +7,7 @@ import { cachedJidForms, mentionFor } from './lib/lid.js'
 import { checkAndMarkCommandCooldown } from './lib/command-cooldown.js'
 import {
   isJadibotConn,
+  isJadibotSelfMessage,
   jadibotPluginAllowed,
   pluginCommandMatches
 } from './lib/jadibot.js'
@@ -328,6 +329,7 @@ export async function handler(chatUpdate) {
     if (m.isBaileys) return
     if (m.chat.endsWith('broadcast')) return
     const jadibot = isJadibotConn(this)
+    if (jadibot && !isJadibotSelfMessage(this, m)) return
     if (jadibot && m.text) {
       const prefixMatch = global.prefix?.exec(m.text)
       if (prefixMatch) {
