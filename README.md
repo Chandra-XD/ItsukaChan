@@ -154,17 +154,32 @@ Watermark stiker diatur di `global.wm` di `config.js`, ganti di situ aja, semua 
 
 ```text
 ItsukaChan/
-├── config.js      # owner, watermark, setting bot
-├── connect.js     # ambil session / pairing, sekali di awal doang
-├── index.js       # pintu masuk npm start
-├── main.js        # koneksi WA sama event
-├── handler.js     # yang ngurus command masuk
-├── server.js      # server web kecil
-├── docs/          # website GitHub Pages
-├── lib/           # helper kirim pesan, store, converter
-├── plugins/       # semua command bot, satu file satu fitur
-├── session/       # session login WA, jangan dibagi
-└── database.json  # data user, kebikin otomatis
+├── .backups/
+├── .git/
+├── docs/
+├── jadibot/
+├── lib/
+├── node_modules/
+├── plugins/
+├── session/
+├── src/
+├── tmp/
+├── .gitignore
+├── LICENSE
+├── README.md
+├── config.js
+├── connect.js
+├── database.json
+├── handler.js
+├── index.js
+├── main.js
+├── names.fnt
+├── names.png
+├── package-lock.json
+├── package.json
+├── server.js
+├── test.js
+└── thumbnail.jpg
 ```
 
 Plugin ke-load otomatis dari folder `plugins/`, mau nambah fitur tinggal bikin file baru di situ ngikutin pola yang udah ada.
