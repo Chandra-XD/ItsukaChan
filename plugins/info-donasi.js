@@ -13,22 +13,13 @@ Kalo bot ini ngebantu, boleh banget traktir kopi biar semangat ngopreknya:
 ${qrImage ? '\nQR donasi ada di gambar di atas, tinggal scan aja.' : '\nQR donasi menyusul.'}
 
 Nggak wajib kok, pake aja dulu, donasi belakangan juga nggak apa-apa. Terima kasih!`
-  try {
-    await conn.sendHydrated(
-      m.chat,
-      text,
-      global.wm || '',
-      qrImage || null,
-      [saweria, trakteer],
-      ['Saweria', 'Trakteer'],
-      null,
-      null,
-      [],
-      m
-    )
-  } catch {
-    await conn.reply(m.chat, text, m)
+  if (qrImage) {
+    try {
+      await conn.sendFile(m.chat, qrImage, 'qr-donasi.jpg', text, m)
+      return
+    } catch {}
   }
+  await conn.reply(m.chat, text, m)
 }
 handler.help = ['donasi']
 handler.tags = ['info']
