@@ -8,6 +8,6 @@ let handler = async (m, { usedPrefix, command, text }) => {
 }
 handler.help = ['delprem']
 handler.tags = ['owner']
-handler.command = /^delprem$/i
+handler.command = /^(-|del)p(rem)?$/i
 handler.rowner = true
 export default handler

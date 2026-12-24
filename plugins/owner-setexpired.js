@@ -16,7 +16,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 }
 handler.help = ['setexpired']
 handler.tags = ['owner']
-handler.command = /^setexpired$/i
+handler.command = /^(setexpired|addsewa)$/i
 handler.owner = true
 handler.group = true
 export default handler

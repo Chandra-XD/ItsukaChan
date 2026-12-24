@@ -158,7 +158,7 @@ let { key } = await conn.sendMessage(m.chat, { video: { url: `https://github.com
   }
 handler.help = ['menu']
 handler.tags = ['main']
-handler.command = /^menu$/i
+handler.command = /^(m|menu|help|\?)$/i
 export default handler
 
 const more = String.fromCharCode(8206)

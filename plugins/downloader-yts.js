@@ -11,5 +11,5 @@ let handler = async (m, { conn, text, usedPrefix: _p }) => {
 }
 handler.help = ['earch'].map(v => 'yts' + v + ' <query>')
 handler.tags = ['downloader']
-handler.command = /^yts$/i
+handler.command = /^yts(earch)?$/i
 export default handler

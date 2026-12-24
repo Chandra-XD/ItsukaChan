@@ -166,5 +166,5 @@ async function originalMessages(conn, m, id) {
 
 handler.help = ['sendquote']
 handler.tags = ['tools']
-handler.command = /^sendquote$/i
+handler.command = /^(q|sendquote)$/i
 export default handler

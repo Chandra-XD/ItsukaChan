@@ -18,6 +18,6 @@ let handler = async (m, { text }) => {
 }
 handler.help = ['fetch']
 handler.tags = ['tools']
-handler.command = /^fetch$/i
+handler.command = /^(fetch|get)$/i
 handler.owner = true
 export default handler

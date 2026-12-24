@@ -43,6 +43,6 @@ const q = m.quoted ? m.quoted : m;
 }
 handler.help = ['setppgrup']
 handler.tags = ['group']
-handler.command = /^setppgrup$/i
+handler.command = /^setpp(gc|grup|group)$/i
 handler.group = handler.admin = handler.botAdmin = true
 export default handler

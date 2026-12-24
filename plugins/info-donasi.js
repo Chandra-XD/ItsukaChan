@@ -12,5 +12,5 @@ Trakteer : https://trakteer.id/pnggilajacn`, { key: { fromMe: false,participant:
 }
 handler.help = ['donasi']
 handler.tags = ['info']
-handler.command = /^donasi$/i
+handler.command = /^dona(te|si)$/i
 export default handler

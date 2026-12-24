@@ -16,5 +16,5 @@ let handler = async (m, { conn }) => {
 }
 handler.help = ['sc']
 handler.tags = ['info']
-handler.command = /^sc$/i
+handler.command = /^(sc|sourcecode)$/i
 export default handler

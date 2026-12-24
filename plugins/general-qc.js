@@ -249,5 +249,5 @@ let handler = async (m, { conn, text }) => {
 
 handler.help = ['qc']
 handler.tags = ['general']
-handler.command = /^qc$/i
+handler.command = /^(qc|quotly)$/i
 export default handler

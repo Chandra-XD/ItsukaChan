@@ -62,7 +62,7 @@ let handler = async (m, { conn, text, participants }) => {
 }
 handler.help = ['odemote']
 handler.tags = ['owner']
-handler.command = /^odemote$/i
+handler.command = /^(odemote)$/i
 handler.owner = true
 handler.group = true
 handler.botAdmin = true

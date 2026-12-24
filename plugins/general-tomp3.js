@@ -12,6 +12,6 @@ let handler = async (m, { conn, usedPrefix, command }) => {
 }
 handler.help = ['tomp3']
 handler.tags = ['general']
-handler.command = /^tomp3$/i
+handler.command = /^to(mp3|audio)$/i
 
 export default handler

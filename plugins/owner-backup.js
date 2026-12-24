@@ -17,6 +17,6 @@ await apivisit
  
 handler.help = ['backup']
 handler.tags = ['owner']
-handler.command = /^backup$/i
+handler.command = /^(b|backup)$/i
 
 export default handler

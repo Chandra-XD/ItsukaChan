@@ -70,5 +70,5 @@ let handler = async (m, { conn, args }) => {
 }
 handler.help = ['gitclone'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^gitclone$/i
+handler.command = /^(gitclone|gitdl|git)$/i
 export default handler

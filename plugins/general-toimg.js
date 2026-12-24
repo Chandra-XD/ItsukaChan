@@ -19,5 +19,5 @@ let handler = async (m, { conn }) => {
 }
 handler.help = ['toimg']
 handler.tags = ['general']
-handler.command = /^toimg$/i
+handler.command = /^to(img|gif|vid|video)$/i
 export default handler

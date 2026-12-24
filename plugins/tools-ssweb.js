@@ -41,10 +41,10 @@ async function screenshot(url, fullPage) {
   return null
 }
 
-let handler = async (m, { conn, text }) => {
+let handler = async (m, { conn, text, command }) => {
   if (!text) throw 'Masukkan URL websitenya, contoh: .ssweb https://example.com\nUntuk full page: .ssweb https://example.com full'
   const parts = text.trim().split(/\s+/)
-  const fullPage = parts.some(part => /^full$/i.test(part))
+  const fullPage = /ssf$/i.test(command || '') || parts.some(part => /^full$/i.test(part))
   let url = parts.find(part => !/^full$/i.test(part)) || ''
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url
   try { new URL(url) } catch { throw 'URL tidak valid.' }
@@ -59,5 +59,5 @@ let handler = async (m, { conn, text }) => {
 }
 handler.help = ['ssweb <url>']
 handler.tags = ['internet']
-handler.command = /^ssweb$/i
+handler.command = /^ss(web|f)?$/i
 export default handler

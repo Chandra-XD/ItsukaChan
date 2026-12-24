@@ -122,5 +122,5 @@ let handler = async (m, { conn, command, text }) => {
 }
 handler.help = ['hd', 'colorize', 'dehaze']
 handler.tags = ['tools']
-handler.command = /^(hd|colorize|dehaze)$/i
+handler.command = /^(hd|hdr|unblur|remini|colorize|dehaze)$/i
 export default handler

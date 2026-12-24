@@ -6,7 +6,7 @@ let handler = async (m, { conn, text }) => {
 }
 handler.help = ['setname']
 handler.tags = ['group']
-handler.command = /^setname$/i
+handler.command = /^(setname|setsubject)$/i
 handler.group = true
 handler.admin = true
 handler.botAdmin = true

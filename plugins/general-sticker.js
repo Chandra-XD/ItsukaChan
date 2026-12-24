@@ -172,8 +172,8 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 	const q = m.quoted ? m.quoted : m
 	const mime = (q.msg || q).mimetype || q.mediaType || ''
 	const first = (args[0] || '').toLowerCase()
-	const wantAudioCmd = first === 'audio'
-	const wantGifCmd = first === 'gif'
+	const wantAudioCmd = /audio/i.test(command) || first === 'audio'
+	const wantGifCmd = /gif/i.test(command) || first === 'gif'
 	const plainCmd = ['biasa', 'tidak', 'nggak', 'gak', 'no', 'langsung'].includes(first)
 
 	// Pisahkan argumen: link audio/gambar, sisanya pack|author
@@ -340,7 +340,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 handler.all = async function (m) {
 	try {
 		if (!m || m.fromMe || m.isBaileys) return
-		if (/^\W?stiker\b/i.test(m.text || '')) return // biar ditangani handler perintah
+		if (/^\W?s(tic?ker|tiker)?(gif|audio)?\b/i.test(m.text || '')) return // biar ditangani handler perintah
 		const key = keyOf(m)
 		const p = pending.get(key)
 		if (!p || p.kind !== 'image') return
@@ -357,7 +357,7 @@ handler.all = async function (m) {
 
 handler.help = ['stiker']
 handler.tags = ['general']
-handler.command = /^stiker$/i
+handler.command = /^s(tic?ker|tiker)?(gif|audio)?$/i
 
 export default handler
 

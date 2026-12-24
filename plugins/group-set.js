@@ -12,7 +12,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 }
 handler.help = ['group open', 'group close', 'group lock', 'group unlock']
 handler.tags = ['group']
-handler.command = /^group$/i
+handler.command = /^(group|grup)$/i
 handler.group = true
 handler.admin = true
 handler.botAdmin = true

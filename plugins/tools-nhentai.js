@@ -37,7 +37,7 @@ await m.reply("Error :\n\n"+ e)
 }
 }
 }
-handler.command = /^nhentai$/i
+handler.command = /^(nhentai|nhpdf)$/i
 handler.tags = ['tools']
 handler.help = ['nhentai']
 export default handler 

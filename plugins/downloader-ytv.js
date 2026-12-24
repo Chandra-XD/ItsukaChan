@@ -32,5 +32,5 @@ let handler = async (m, { conn, args }) => {
 
 handler.help = ['mp4'].map(v => 'yt' + v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^ytv$/i
+handler.command = /^yt(v|mp4)?$/i
 export default handler

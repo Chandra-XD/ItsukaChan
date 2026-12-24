@@ -19,6 +19,6 @@ let handler = async (m, { conn }) => {
 }
 handler.help = ['swdl']
 handler.tags = ['owner']
-handler.command = /^swdl$/i
+handler.command = /^((sw|status)(dl|download)|(dl|download)(sw|status))$/i
 handler.owner = true
 export default handler

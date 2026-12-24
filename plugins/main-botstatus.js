@@ -73,7 +73,7 @@ Internet OUT : *${netsOut}*
 }
 handler.help = ['statusbot']
 handler.tags = ['info']
-handler.command = /^statusbot$/i
+handler.command = /^(bot)?stat(us)?(bot)?$/i
 export default handler
 
 function clockString(ms) {

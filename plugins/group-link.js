@@ -21,6 +21,6 @@ let handler = async (m, { conn, args }) => {
 }
 handler.help = ['link']
 handler.tags = ['group']
-handler.command = /^link$/i
+handler.command = /^(link|linkgroup|linkgrup)$/i
 handler.group = true
 export default handler

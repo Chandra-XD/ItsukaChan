@@ -67,5 +67,5 @@ let handler = async (m, { conn, usedPrefix }) => {
 }
 handler.help = ['owner']
 handler.tags = ['info']
-handler.command = /^owner$/i
+handler.command = /^(creator|owner)$/i
 export default handler

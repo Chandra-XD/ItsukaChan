@@ -21,7 +21,7 @@ let handler = async (m, { conn, args }) => {
 }
 handler.help = ['soundcloud <url>']
 handler.tags = ['downloader']
-handler.command = /^soundcloud$/i
+handler.command = /^(soundcloud|scdl)$/i
 
 export default handler
 

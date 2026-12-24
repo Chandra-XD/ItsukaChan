@@ -43,5 +43,5 @@ let handler = async (m, {
 }
 handler.help = ["pastebin"]
 handler.tags = ["misc"]
-handler.command = /^pastebin$/i
+handler.command = /^paste(bin)?$/i
 export default handler

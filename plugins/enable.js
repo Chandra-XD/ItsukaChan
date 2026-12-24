@@ -1,6 +1,7 @@
 let handler = async (m, { conn, usedPrefix, command, args, isOwner, isAdmin, isROwner }) => {
-    const isEnable = command === 'enable'
-    const type = (args[0] || '').toLowerCase()
+    const isEnable = /^(enable|true|turnon|on|1)$/i.test(command)
+    let type = (args[0] || '').toLowerCase()
+    type = { privateonly: 'pconly', grouponly: 'gconly', statusonly: 'swonly', restrick: 'restrict' }[type] || type
     const options = ['welcome', 'detect', 'delete', 'antidelete', 'document', 'public', 'antilink', 'simi', 'restrict', 'nyimak', 'autoread', 'pconly', 'gconly', 'swonly']
     if (!options.includes(type)) {
         return m.reply(`Pilihan:\n${options.map(option => `${usedPrefix}${command} ${option}`).join('\n')}`)
@@ -95,5 +96,5 @@ let handler = async (m, { conn, usedPrefix, command, args, isOwner, isAdmin, isR
 }
 handler.help = ['enable', 'disable']
 handler.tags = ['owner']
-handler.command = /^(enable|disable)$/i
+handler.command = /^((en|dis)able|(tru|fals)e|(turn)?o(n|ff)|[01])$/i
 export default handler

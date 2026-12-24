@@ -22,6 +22,6 @@ user.premium = true
 }
 handler.help = ['addprem']
 handler.tags = ['owner']
-handler.command = /^addprem$/i
+handler.command = /^(add|tambah|\+)p(rem)?$/i
 handler.rowner = true
 export default handler

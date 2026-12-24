@@ -29,5 +29,5 @@ let handler = async (m, { conn }) => {
 }
 handler.help = ['stats']
 handler.tags = ['misc']
-handler.command = /^stats$/i
+handler.command = /^(stats)$/i
 export default handler

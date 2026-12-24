@@ -60,6 +60,6 @@ Demote: ${sDemote || '-'}
 }
 handler.help = ['info']
 handler.tags = ['group']
-handler.command = /^info$/i
+handler.command = /^(info|infogrup|infogroup|groupinfo|infogc)$/i
 handler.group = true
 export default handler

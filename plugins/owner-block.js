@@ -32,6 +32,6 @@ let handler = async (m, { text, conn, usedPrefix, command }) => {
 }
 handler.help = ["block", "unblock"]
 handler.tags = ["owner"]
-handler.command = /^(block|unblock)$/i
+handler.command = /^(block|unblock|banned|unbanned)$/i
 handler.owner = true
 export default handler

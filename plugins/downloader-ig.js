@@ -161,7 +161,7 @@ let handler = async (m, { conn, args }) => {
 
 handler.help = ['instagram'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^instagram$/i
+handler.command = /^(ig(dl)?|instagram(dl)?)$/i
 
 export default handler
 export { extract as instagramDl }

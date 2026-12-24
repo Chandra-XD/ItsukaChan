@@ -82,5 +82,5 @@ let handler = async (m, { conn, command }) => {
 
 handler.help = ['ping', 'speedtest']
 handler.tags = ['info']
-handler.command = /^(ping|speedtest)$/i
+handler.command = /^(ping|speed|speedtest)$/i
 export default handler

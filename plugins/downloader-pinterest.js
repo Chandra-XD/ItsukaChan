@@ -111,7 +111,7 @@ let handler = async (m, { conn, text, args }) => {
 
 handler.help = ['pinterest'].map(v => v + ' <query / url>')
 handler.tags = ['downloader']
-handler.command = /^pinterest$/i
+handler.command = /^(pin|pinterest)$/i
 
 export default handler
 export { extract as pinterestDl }

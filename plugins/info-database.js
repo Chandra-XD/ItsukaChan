@@ -5,5 +5,5 @@ let handler = async (m) => {
 }
 handler.help = ['database']
 handler.tags = ['info']
-handler.command = /^database$/i
+handler.command = /^(database|jumlahdatabase|user)$/i
 export default handler

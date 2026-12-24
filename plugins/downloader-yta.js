@@ -25,5 +25,5 @@ let handler = async (m, { conn, args }) => {
 
 handler.help = ['mp3'].map(v => 'yt' + v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^yta$/i
+handler.command = /^yt(a|mp3)$/i
 export default handler

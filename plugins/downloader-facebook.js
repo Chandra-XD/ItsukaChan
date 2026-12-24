@@ -141,7 +141,7 @@ let handler = async (m, { conn, args }) => {
 
 handler.help = ['facebook'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^facebook$/i
+handler.command = /^((facebook|fb)(dl)?)$/i
 
 export default handler
 export { extract as facebookDl }

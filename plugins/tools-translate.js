@@ -25,5 +25,5 @@ m.reply(caption)
 }
 handler.help = ['translate']
 handler.tags = ['tools']
-handler.command = /^translate$/i
+handler.command = /^(tr(anslate)?)$/i
 export default handler

@@ -15,5 +15,5 @@ let handler  = async (m, { conn, text, usedPrefix }) => {
 }
 handler.help = ['listpremium']
 handler.tags = ['info']
-handler.command = /^listpremium$/i
+handler.command = /^(listpremium|premiumlist|listprem|premlist)$/i
 export default handler

@@ -37,5 +37,5 @@ let handler = async (m, { conn, text, participants }) => {
 }
 handler.help = ['getbio']
 handler.tags = ['group']
-handler.command = /^getbio$/i
+handler.command = /^(getbio|bio)$/i
 export default handler

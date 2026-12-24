@@ -58,7 +58,7 @@ let handler = async (m, { conn, text, participants }) => {
 }
 handler.help = ['opromote']
 handler.tags = ['owner']
-handler.command = /^opromote$/i
+handler.command = /^(opromote)$/i
 handler.owner = true
 handler.group = true
 handler.botAdmin = true

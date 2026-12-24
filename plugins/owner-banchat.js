@@ -7,6 +7,6 @@ let handler = async (m, { participants }) => {
 }
 handler.help = ['banchat']
 handler.tags = ['owner']
-handler.command = /^banchat$/i
+handler.command = /^(banchat|bnc)$/i
 handler.owner = true
 export default handler
