@@ -1,3 +1,7 @@
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
+
 let { downloadContentFromMessage } = await import('@whiskeysockets/baileys')
 
 // Buka pesan view once yang di-reply lalu kirim ulang sebagai media biasa.
@@ -28,6 +32,64 @@ const MAX_BYTES = 50 * 1024 * 1024
 const MAX_AGE = 6 * 60 * 60 * 1000
 if (!globalThis.__rvoViewOnceCache) globalThis.__rvoViewOnceCache = new Map()
 const cache = globalThis.__rvoViewOnceCache
+
+// Cache di memori saja hilang setiap bot restart, dan bot ini sering
+// restart. Tangkapan yang sudah ter-download disimpan juga ke disk
+// (tmp/rvo-cache) supaya .rvo tetap bisa sesudah restart, selama
+// view once-nya memang sempat tertangkap saat masuk.
+const CACHE_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'tmp',
+  'rvo-cache'
+)
+function cacheFile(id, ext) {
+  return path.join(CACHE_DIR, String(id).replace(/[^A-Za-z0-9_-]/g, '_') + ext)
+}
+function saveEntry(entry) {
+  try {
+    if (!entry?.buffer?.length) return
+    fs.mkdirSync(CACHE_DIR, { recursive: true })
+    const { buffer, media, ...meta } = entry
+    fs.writeFileSync(cacheFile(entry.id, '.bin'), buffer)
+    fs.writeFileSync(cacheFile(entry.id, '.json'), JSON.stringify(meta))
+  } catch (e) {
+    console.log('[rvo] simpan cache gagal', e?.message || e)
+  }
+}
+function deleteEntryFiles(id) {
+  try {
+    fs.rmSync(cacheFile(id, '.bin'), { force: true })
+    fs.rmSync(cacheFile(id, '.json'), { force: true })
+  } catch {}
+}
+function loadCacheFromDisk() {
+  try {
+    if (!fs.existsSync(CACHE_DIR)) return
+    let loaded = 0
+    for (const name of fs.readdirSync(CACHE_DIR)) {
+      if (!name.endsWith('.json')) continue
+      try {
+        const meta = JSON.parse(
+          fs.readFileSync(path.join(CACHE_DIR, name), 'utf8')
+        )
+        if (!meta?.id || cache.has(meta.id)) continue
+        if (Date.now() - (meta.ts || 0) > MAX_AGE) {
+          deleteEntryFiles(meta.id)
+          continue
+        }
+        const buffer = fs.readFileSync(cacheFile(meta.id, '.bin'))
+        if (!buffer.length) continue
+        cache.set(meta.id, { ...meta, media: null, buffer })
+        loaded++
+      } catch {}
+    }
+    if (loaded) console.log('[rvo] cache dimuat dari disk:', loaded)
+  } catch (e) {
+    console.log('[rvo] muat cache gagal', e?.message || e)
+  }
+}
+loadCacheFromDisk()
 
 let handler = async (m, { conn }) => {
   ensureListener(conn)
@@ -136,7 +198,7 @@ handler.command = /^(readviewonce|rvo|retrieve)$/i
 // Tangkap view once begitu masuk, sebelum dikutip WhatsApp jadi polos.
 // Jalur utama: listener event socket sendiri, dipasang sekali per
 // koneksi (guard di globalThis supaya hot-reload tidak dobel).
-const LISTENER_VERSION = 2
+const LISTENER_VERSION = 3
 function ensureListener(conn) {
   try {
     if (!conn?.ev?.on) return
@@ -150,6 +212,8 @@ function ensureListener(conn) {
     if (old && globalThis.__rvoListenerConn?.ev?.off) {
       globalThis.__rvoListenerConn.ev.off('messages.upsert', old.upsert)
       globalThis.__rvoListenerConn.ev.off('messages.update', old.update)
+      if (old.history)
+        globalThis.__rvoListenerConn.ev.off('messaging-history.set', old.history)
     }
     const fns = {
       upsert: ({ messages } = {}) => {
@@ -162,10 +226,16 @@ function ensureListener(conn) {
           if (u?.update?.message)
             captureMessage(conn, { key: u.key, message: u.update.message })
         }
+      },
+      // Sinkronisasi riwayat sesudah reconnect kadang membawa pesan
+      // yang terlewat saat bot mati; tangkap juga dari sini.
+      history: ({ messages } = {}) => {
+        for (const raw of messages || []) captureMessage(conn, raw)
       }
     }
     conn.ev.on('messages.upsert', fns.upsert)
     conn.ev.on('messages.update', fns.update)
+    conn.ev.on('messaging-history.set', fns.history)
     globalThis.__rvoListenerConn = conn
     globalThis.__rvoListenerVersion = LISTENER_VERSION
     globalThis.__rvoListenerFns = fns
@@ -180,7 +250,17 @@ async function captureMessage(conn, raw) {
     const id = raw?.key?.id || raw?.id
     const chat = raw?.key?.remoteJid || raw?.chat || ''
     if (!raw?.message || !id || cache.has(id)) return
-    const found = collectMedia(raw.message).find(
+    const medias = collectMedia(raw.message)
+    if (medias.length)
+      console.log(
+        '[rvo] media masuk',
+        medias.map((c) => c.type + (c.viewOnce ? ':viewOnce' : '')).join(','),
+        'id=',
+        id,
+        'chat=',
+        chat
+      )
+    const found = medias.find(
       (c) => c.viewOnce && (c.media.url || c.media.directPath)
     )
     if (!found) return
@@ -205,6 +285,7 @@ async function captureMessage(conn, raw) {
         () => null
       )
       console.log('[rvo] tangkap selesai buffer=', entry.buffer?.length || 0)
+      saveEntry(entry)
     }
   } catch (e) {
     console.log('[rvo] tangkap gagal', e?.message || e)
@@ -234,13 +315,30 @@ export default handler
 // supaya view once pertama setelah hot-reload pun ketangkap.
 // Kalau koneksi diganti (reconnect), handler.all memasangnya ulang.
 ensureListener(globalThis.conn)
+// Reconnect mengganti objek conn, listener lama ikut mati bersamanya.
+// Cek berkala supaya listener selalu terpasang di conn yang aktif,
+// bukan menunggu ada pesan yang lolos gerbang handler dulu.
+if (!globalThis.__rvoListenerTimer) {
+  globalThis.__rvoListenerTimer = setInterval(
+    () => ensureListener(globalThis.conn),
+    15000
+  )
+  globalThis.__rvoListenerTimer.unref?.()
+}
 
 function trimCache() {
   const now = Date.now()
   for (const [id, entry] of cache) {
-    if (now - (entry.ts || 0) > MAX_AGE) cache.delete(id)
+    if (now - (entry.ts || 0) > MAX_AGE) {
+      cache.delete(id)
+      deleteEntryFiles(id)
+    }
   }
-  while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value)
+  while (cache.size > MAX_CACHE) {
+    const id = cache.keys().next().value
+    cache.delete(id)
+    deleteEntryFiles(id)
+  }
 }
 
 async function downloadMedia(conn, media, type) {
