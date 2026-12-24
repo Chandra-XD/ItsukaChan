@@ -1,12 +1,11 @@
-let handler = async (m, { text }) => {
-if(!text) throw 'Text?'
-await conn.groupUpdateDescription(m.chat, text)
-return m.reply("Done.")
+let handler = async (m, { conn, text }) => {
+  if (!text) throw 'Tulis deskripsi grupnya dulu.'
+  await conn.groupUpdateDescription(m.chat, text)
+  await m.reply('Deskripsi grup berhasil diubah.')
 }
-
-handler.help = ['setdesc']
+handler.help = ['setdesc', 'sdesc']
 handler.tags = ['group']
-handler.command = /^(setdesc|sdesc)$/i
+handler.command = /^(setdesc|sdesc|setdescription)$/i
 handler.group = true
 handler.admin = true
 handler.botAdmin = true
