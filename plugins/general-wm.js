@@ -28,8 +28,7 @@ let handler = async (m, { conn, text }) => {
 }
 handler.help = ['wm']
 handler.tags = ['general']
-handler.alias = ['wm', 'take']
-handler.command = /^(take|wm)$/i
+handler.command = /^wm$/i
 export default handler
 
 // Stiker audio bisa datang dalam beberapa bentuk:

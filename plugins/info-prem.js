@@ -1,8 +1,9 @@
 let handler = m => m
 
 export async function all(m) {
-    let user = global.db.data.users[m.sender]
-    if (m.chat.endsWith('broadcast')) return
+    const conn = this || global.conn
+    let user = global.db?.data?.users?.[m.sender]
+    if (!user || !m.chat || m.chat.endsWith('broadcast')) return
     if (user.premiumDate != 0 && user.premium) {
         if (new Date() * 1 >= user.premiumDate) {
         conn.reply(m.chat, "*Maaf waktu premium kamu telah berakhir*\n*Chat owner untuk upgrade ke premium lagi*", m).then(() => {

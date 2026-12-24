@@ -30,7 +30,7 @@ let handler = async (m, {
 }
 handler.help = ["carbon"]
 handler.tags = ["misc"]
-handler.command = /^carbon(ify)?$/i
+handler.command = /^carbon$/i
 export default handler
 
 async function CarbonifyV1(input) {

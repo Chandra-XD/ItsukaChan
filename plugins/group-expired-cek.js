@@ -18,6 +18,6 @@ let handler = async (m) => {
 }
 handler.help = ['cekexpired']
 handler.tags = ['group']
-handler.command = /^(cekexpired|expired)$/i
+handler.command = /^cekexpired$/i
 handler.group = true
 export default handler

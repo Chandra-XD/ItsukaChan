@@ -277,5 +277,5 @@ let handler = async (m, { conn, args, text }) => {
 }
 handler.help = ['mega'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^mega(dl)?$/i
+handler.command = /^mega$/i
 export default handler

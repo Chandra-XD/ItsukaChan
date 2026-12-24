@@ -108,8 +108,7 @@ let handler = async (m, { conn, args }) => {
 
 handler.help = ['twitter'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.alias = ['twt', 'twtdl', 'twitter', 'twitterdl', 'x', 'xdl']
-handler.command = /^((twt|twitter|x)(dl)?)$/i
+handler.command = /^twitter$/i
 
 export default handler
 export { extract as twitterDl }

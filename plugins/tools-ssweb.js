@@ -41,12 +41,13 @@ async function screenshot(url, fullPage) {
   return null
 }
 
-let handler = async (m, { conn, text, command }) => {
-  if (!text) throw 'Masukkan URL websitenya, contoh: .ssweb https://example.com'
-  let url = text.trim().split(/\s+/)[0]
+let handler = async (m, { conn, text }) => {
+  if (!text) throw 'Masukkan URL websitenya, contoh: .ssweb https://example.com\nUntuk full page: .ssweb https://example.com full'
+  const parts = text.trim().split(/\s+/)
+  const fullPage = parts.some(part => /^full$/i.test(part))
+  let url = parts.find(part => !/^full$/i.test(part)) || ''
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url
   try { new URL(url) } catch { throw 'URL tidak valid.' }
-  const fullPage = /ssf$/i.test(command || '')
   await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } }).catch(() => {})
   const buf = await screenshot(url, fullPage)
   if (!buf) {
@@ -56,7 +57,7 @@ let handler = async (m, { conn, text, command }) => {
   await conn.sendMessage(m.chat, { image: buf, caption: url }, { quoted: m })
   await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {})
 }
-handler.help = ['ssweb <url>', 'ssf <url>']
+handler.help = ['ssweb <url>']
 handler.tags = ['internet']
-handler.command = /^ss(web|f)?$/i
+handler.command = /^ssweb$/i
 export default handler

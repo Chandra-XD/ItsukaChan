@@ -27,6 +27,7 @@ let handler = async (m, { conn }) => {
 `
 	await m.reply(txt.trim())
 }
-handler.alias = ['stats']
-handler.command = /^(stats)$/i
+handler.help = ['stats']
+handler.tags = ['misc']
+handler.command = /^stats$/i
 export default handler

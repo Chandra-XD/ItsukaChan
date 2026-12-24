@@ -160,5 +160,5 @@ let handler = async (m, { conn, args, text }) => {
 }
 handler.help = ['gdrive'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^(gdrive|gdl)$/i
+handler.command = /^gdrive$/i
 export default handler

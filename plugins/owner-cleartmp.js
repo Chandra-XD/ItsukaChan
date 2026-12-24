@@ -12,6 +12,6 @@ let handler = async (m) => {
 }
 handler.help = ['cleartmp']
 handler.tags = ['owner']
-handler.command = /^(cleartmp|ctm)$/i
+handler.command = /^cleartmp$/i
 handler.owner = true
 export default handler

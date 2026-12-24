@@ -10,7 +10,7 @@ let handler = async (m, { conn }) => {
     } 
 handler.help = ['daily']
 handler.tags = ['xp']
-handler.command = /^(daily|claim|harian)$/i
+handler.command = /^daily$/i
 handler.register = true
 export default handler
 

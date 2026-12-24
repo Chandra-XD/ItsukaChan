@@ -1,4 +1,4 @@
-// Kirim ulang pesan yang dibalas oleh pesan yang di-reply (.q).
+// Kirim ulang pesan yang dibalas oleh pesan yang di-reply (.sendquote).
 //
 // Masalah di pemakaian asli: plugin lama cuma mengandalkan
 // m.getQuotedObj(), yang mengambil pesan dari conn.loadMessage().
@@ -28,7 +28,7 @@ const MEDIA_TYPES = [
 
 async function handler(m, { conn: argConn } = {}) {
   const conn = argConn || this
-  if (!m.quoted) throw 'Balas pesannya dulu ya, pakai .q ke pesan yang membalas pesan lain.'
+  if (!m.quoted) throw 'Balas pesannya dulu ya, pakai .sendquote ke pesan yang membalas pesan lain.'
 
   const found = await findInnerQuoted(conn, m)
   console.log(
@@ -164,7 +164,7 @@ async function originalMessages(conn, m, id) {
   return out
 }
 
-handler.help = ['q', 'sendquote']
+handler.help = ['sendquote']
 handler.tags = ['tools']
-handler.command = /^(q|sendquote)$/i
+handler.command = /^sendquote$/i
 export default handler

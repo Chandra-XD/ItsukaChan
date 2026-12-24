@@ -191,9 +191,9 @@ let handler = async (m, { conn }) => {
     caption: m.quoted?.text || target.caption || cached?.caption || ''
   })
 }
-handler.help = ['readviewonce', 'rvo']
+handler.help = ['rvo']
 handler.tags = ['tools']
-handler.command = /^(readviewonce|rvo|retrieve)$/i
+handler.command = /^rvo$/i
 
 // Tangkap view once begitu masuk, sebelum dikutip WhatsApp jadi polos.
 // Jalur utama: listener event socket sendiri, dipasang sekali per

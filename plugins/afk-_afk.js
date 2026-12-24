@@ -1,8 +1,22 @@
 import { cachedJidForms, jidForms, mentionFor } from '../lib/lid.js'
 
+const warnCooldown = globalThis.__afkWarnCooldown || (globalThis.__afkWarnCooldown = new Map())
+
+const normalizeJid = (jid) => String(jid || '').replace(/:\d+@/, '@')
+const botJids = (conn) => [conn?.user?.id, conn?.user?.lid, conn?.user?.jid, global.conn?.user?.id, global.conn?.user?.lid]
+    .map(normalizeJid).filter(Boolean)
+
 export async function before(m, { conn } = {}) {
     conn = conn || this || global.conn
     const users = global.db?.data?.users || {}
+
+    // Pesan bot sendiri (termasuk pengumuman AFK yang men-tag orangnya)
+    // tidak boleh memicu peringatan atau berhenti AFK. Tanpa ini bot
+    // men-tag orang AFK, memperingatkan dirinya sendiri, lalu loop.
+    if (!m || m.fromMe || m.isBaileys || m.key?.fromMe) return true
+    if (botJids(conn).includes(normalizeJid(m.sender))) return true
+
+    const isAfkCommand = /^\W?afk\b/i.test(m.text || '')
 
     // Data AFK bisa tersimpan di bawah LID atau nomor, cek dua-duanya.
     let user = users[m.sender]
@@ -14,7 +28,7 @@ export async function before(m, { conn } = {}) {
             }
         }
     }
-    if (user?.afk > -1) {
+    if (!isAfkCommand && user?.afk > -1) {
         const mention = await mentionFor(conn, m.sender, m.name || user.name)
         const reason = user.afkReason || ''
         const duration = clockString(new Date - user.afk)
@@ -27,8 +41,17 @@ export async function before(m, { conn } = {}) {
         )
     }
 
-    let jids = [...new Set([...(m.mentionedJid || []), ...(m.quoted ? [m.quoted.sender] : [])])]
+    let jids = [...new Set([...(m.mentionedJid || []), ...(m.quoted && !m.quoted.fromMe ? [m.quoted.sender] : [])])]
     for (let jid of jids) {
+        // Tag dari bot sendiri, atau orang men-tag dirinya sendiri,
+        // bukan gangguan dan tidak perlu diperingatkan.
+        if (botJids(conn).includes(normalizeJid(jid))) continue
+        const senderForms = cachedJidForms(conn, m.sender).map(normalizeJid)
+        const targetForms = cachedJidForms(conn, jid).map(normalizeJid)
+        if (senderForms.some(form => targetForms.includes(form))) continue
+        const cooldownKey = `${m.chat}|${normalizeJid(jid)}`
+        if (Date.now() - (warnCooldown.get(cooldownKey) || 0) < 60_000) continue
+
         let target = users[jid]
         if (!target || !(target.afk > -1)) {
             for (const form of await jidForms(conn, jid)) {
@@ -40,6 +63,7 @@ export async function before(m, { conn } = {}) {
         }
         if (!target || !(target.afk > -1))
             continue
+        warnCooldown.set(cooldownKey, Date.now())
         const mention = await mentionFor(conn, jid, target.name)
         const reason = target.afkReason || ''
         await m.reply(

@@ -39,7 +39,7 @@ let speedtestRunning = false
 let handler = async (m, { conn, command }) => {
   if (/^ping$/i.test(command)) return m.reply(pingInfo(m))
 
-  // .speed / .speedtest: Ookla Speedtest CLI, hasil dikirim sebagai gambar
+  // .speedtest: Ookla Speedtest CLI, hasil dikirim sebagai gambar
   if (speedtestRunning) return m.reply('⏳ Speedtest lagi jalan, tunggu bentar ya.')
   speedtestRunning = true
   await m.reply('_Testing speed pakai Ookla, tunggu bentar..._')
@@ -82,5 +82,5 @@ let handler = async (m, { conn, command }) => {
 
 handler.help = ['ping', 'speedtest']
 handler.tags = ['info']
-handler.command = /^(ping|speed|speedtest)$/i
+handler.command = /^(ping|speedtest)$/i
 export default handler

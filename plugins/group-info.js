@@ -58,8 +58,8 @@ Demote: ${sDemote || '-'}
     await m.reply(text, { mentions })
   }
 }
-handler.help = ['info', 'infogrup']
+handler.help = ['info']
 handler.tags = ['group']
-handler.command = /^(info|infogrup|infogroup|groupinfo|infogc)$/i
+handler.command = /^info$/i
 handler.group = true
 export default handler

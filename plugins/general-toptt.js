@@ -11,5 +11,5 @@ let handler = async (m, { conn, usedPrefix, command }) => {
 }
 handler.help = ['tovn']
 handler.tags = ['general']
-handler.command = /^to(vn|(ptt)?)$/i
+handler.command = /^tovn$/i
 export default handler

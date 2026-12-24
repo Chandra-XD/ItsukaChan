@@ -15,7 +15,7 @@ let handler = async function (m, { args }) {
 }
 handler.help = ['unreg']
 handler.tags = ['main']
-handler.command = /^unreg(ister)?$/i
+handler.command = /^unreg$/i
 handler.register = true
 export default handler
 

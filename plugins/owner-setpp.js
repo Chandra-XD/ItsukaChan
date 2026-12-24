@@ -49,6 +49,6 @@ const q = m.quoted ? m.quoted : m;
 }
 handler.alias = handler.help = ['setppbot']
 handler.tags = ['owner']
-handler.command = /^setpp(bot)?$/i
+handler.command = /^setppbot$/i
 handler.owner = true
 export default handler

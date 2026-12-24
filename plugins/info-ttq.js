@@ -36,5 +36,5 @@ await m.reply(tekss)
 }
 handler.help = ['thanksto']
 handler.tags = ['info']
-handler.command = /^(ttq|thanksto)$/i
+handler.command = /^thanksto$/i
 export default handler

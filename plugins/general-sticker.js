@@ -11,10 +11,10 @@ import crypto from 'crypto'
 const execFileAsync = promisify(execFile)
 
 // Stiker audio (fitur baru WhatsApp):
-// - .s reply gambar  -> bot nanya mau pakai audio apa tidak, nunggu sebentar;
+// - .stiker reply gambar  -> bot nanya mau pakai audio apa tidak, nunggu sebentar;
 //                       kalau tidak ada audio, langsung jadi stiker biasa.
-// - .s reply video   -> muncul dua pilihan: GIF atau stiker audio.
-// - .s reply audio   -> audio disimpan, lalu reply gambar/video pakai .s.
+// - .stiker reply video   -> muncul dua pilihan: GIF atau stiker audio.
+// - .stiker reply audio -> audio disimpan, lalu reply gambar/video pakai .stiker.
 //
 // Catatan teknis (dicek dari @itsliaaa/baileys 0.5.6 yang terpasang):
 // README fork itu cuma mendokumentasikan stiker biasa, stiker pack, Lottie,
@@ -172,8 +172,8 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 	const q = m.quoted ? m.quoted : m
 	const mime = (q.msg || q).mimetype || q.mediaType || ''
 	const first = (args[0] || '').toLowerCase()
-	const wantAudioCmd = /audio/i.test(command) || first === 'audio'
-	const wantGifCmd = /gif/i.test(command) || first === 'gif'
+	const wantAudioCmd = first === 'audio'
+	const wantGifCmd = first === 'gif'
 	const plainCmd = ['biasa', 'tidak', 'nggak', 'gak', 'no', 'langsung'].includes(first)
 
 	// Pisahkan argumen: link audio/gambar, sisanya pack|author
@@ -236,7 +236,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 			}
 			clearPending(key)
 			pending.set(key, { kind: 'audio', audio, timer: setTimeout(() => pending.delete(key), 5 * 60_000) })
-			return m.reply(`Audio disimpan. Sekarang reply gambar/video/stiker pakai ${usedPrefix}s, nanti audionya nempel jadi stiker audio. Berlaku 5 menit.`)
+			return m.reply(`Audio disimpan. Sekarang reply gambar/video/stiker pakai ${usedPrefix}stiker, nanti audionya nempel jadi stiker audio. Berlaku 5 menit.`)
 		}
 
 		// Reply gambar / stiker
@@ -270,8 +270,8 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 				: 'Mau pakai audio? Kirim audio / voice note-nya sekarang, gw tunggu 45 detik.\nKalau tidak mau, pencet Stiker biasa atau diamkan saja, nanti langsung jadi stiker biasa.'
 			try {
 				return await conn.sendButton(m.chat, text, 'ItsukaChan', [
-					['🎵 Pakai audio', `${usedPrefix}s audio`],
-					['🖼️ Stiker biasa', `${usedPrefix}s biasa`]
+					['🎵 Pakai audio', `${usedPrefix}stiker audio`],
+					['🖼️ Stiker biasa', `${usedPrefix}stiker biasa`]
 				], m)
 			} catch {
 				return m.reply(text)
@@ -310,11 +310,11 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 			const text = 'Video ini mau dibikin apa?'
 			try {
 				return await conn.sendButton(m.chat, text, 'ItsukaChan', [
-					['🎞️ GIF', `${usedPrefix}s gif`],
-					['🎵 Stiker audio', `${usedPrefix}s audio`]
+					['🎞️ GIF', `${usedPrefix}stiker gif`],
+					['🎵 Stiker audio', `${usedPrefix}stiker audio`]
 				], m)
 			} catch {
-				return m.reply(`${text}\nBalas ${usedPrefix}s gif atau ${usedPrefix}s audio.`)
+				return m.reply(`${text}\nBalas ${usedPrefix}stiker gif atau ${usedPrefix}stiker audio.`)
 			}
 		}
 
@@ -340,7 +340,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 handler.all = async function (m) {
 	try {
 		if (!m || m.fromMe || m.isBaileys) return
-		if (/^\W?s(tic?ker|tiker)?(gif|audio)?\b/i.test(m.text || '')) return // biar ditangani handler perintah
+		if (/^\W?stiker\b/i.test(m.text || '')) return // biar ditangani handler perintah
 		const key = keyOf(m)
 		const p = pending.get(key)
 		if (!p || p.kind !== 'image') return
@@ -355,10 +355,9 @@ handler.all = async function (m) {
 	}
 }
 
-handler.help = ['stiker', 'stikeraudio']
+handler.help = ['stiker']
 handler.tags = ['general']
-handler.alias = ['stiker', 'sticker', 'sgif', 'stikergif', 'stickergif', 'stikeraudio', 'stickeraudio']
-handler.command = /^s(tic?ker|tiker)?(gif|audio)?$/i
+handler.command = /^stiker$/i
 
 export default handler
 

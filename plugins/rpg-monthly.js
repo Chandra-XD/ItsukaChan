@@ -10,7 +10,7 @@ let handler = async (m, { conn }) => {
     }
 handler.help = ['monthly']
 handler.tags = ['xp']
-handler.command = /^(monthly|bulanan)$/i
+handler.command = /^monthly$/i
 handler.register = true
 export default handler
 

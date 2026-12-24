@@ -120,7 +120,7 @@ let handler = async (m, { conn, command, text }) => {
     delete conn.enhancer[m.sender]
   }
 }
-handler.help = handler.alias = ['hd', 'hdr', 'unblur', 'remini', 'colorize', 'dehaze']
+handler.help = ['hd', 'colorize', 'dehaze']
 handler.tags = ['tools']
-handler.command = /^(hd|hdr|unblur|remini|colorize|dehaze)$/i
+handler.command = /^(hd|colorize|dehaze)$/i
 export default handler

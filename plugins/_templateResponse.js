@@ -4,59 +4,89 @@ const {
     areJidsSameUser
 } = (await import('@whiskeysockets/baileys'))
 
+const seen = globalThis.__templateResponseSeen || (globalThis.__templateResponseSeen = new Map())
+
+function responseIdAndText(message) {
+    const interactive = message?.interactiveResponseMessage?.nativeFlowResponseMessage
+    if (interactive?.paramsJson) {
+        try {
+            const params = JSON.parse(interactive.paramsJson)
+            return { id: params.id || params.rowId || '', text: params.description || params.title || '' }
+        } catch {}
+    }
+    return {
+        id: message?.buttonsResponseMessage?.selectedButtonId
+            || message?.templateButtonReplyMessage?.selectedId
+            || message?.listResponseMessage?.singleSelectReply?.selectedRowId
+            || '',
+        text: message?.buttonsResponseMessage?.selectedDisplayText
+            || message?.templateButtonReplyMessage?.selectedDisplayText
+            || message?.listResponseMessage?.title
+            || ''
+    }
+}
+
 export async function all(m, chatUpdate) {
-    if (m.isBaileys) return
-    if (!m.message) return
-    if (!(m.message.buttonsResponseMessage || m.message.templateButtonReplyMessage || m.message.listResponseMessage)) return
-    let id = m.message.buttonsResponseMessage?.selectedButtonId || m.message.templateButtonReplyMessage?.selectedId || m.message.listResponseMessage?.singleSelectReply?.selectedRowId
-    let text = m.message.buttonsResponseMessage?.selectedDisplayText || m.message.templateButtonReplyMessage?.selectedDisplayText || m.message.listResponseMessage?.title
-    let isIdMessage = false, usedPrefix
-    for (let name in global.plugins) {
+    if (!m?.message || m.isBaileys || m.fromMe || m.key?.fromMe) return
+    const { id, text } = responseIdAndText(m.message)
+    if (!id && !text) return
+
+    const dedupeKey = `${m.chat}|${m.key?.id || ''}|${id || text}`
+    if (Date.now() - (seen.get(dedupeKey) || 0) < 30_000) return
+    seen.set(dedupeKey, Date.now())
+    if (seen.size > 200) seen.delete(seen.keys().next().value)
+
+    let isIdMessage = false
+    for (let name in global.plugins || {}) {
         let plugin = global.plugins[name]
-        if (!plugin) continue
-        if (plugin.disabled) continue
-        if (!opts['restrict']) {
-            if (plugin.tags && plugin.tags.includes('admin')) continue
-        }
-        if (typeof plugin !== 'function') continue
-        if (!plugin.command) continue
+        if (!plugin || plugin.disabled || typeof plugin !== 'function' || !plugin.command) continue
+        if (!global.opts?.restrict && plugin.tags?.includes('admin')) continue
+
         const str2Regex = str => str.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&')
-        let _prefix = plugin.customPrefix ? plugin.customPrefix : this.prefix ? this.prefix : global.prefix
-        let match = (_prefix instanceof RegExp ? // RegExp Mode?
-            [[_prefix.exec(id), _prefix]] : Array.isArray(_prefix) ? // Array?
-                _prefix.map(p => {
-                    let re = p instanceof RegExp ? // RegExp in Array?
-                        p : new RegExp(str2Regex(p))
+        const _prefix = plugin.customPrefix || this.prefix || global.prefix
+        const matches = _prefix instanceof RegExp
+            ? [[_prefix.exec(id), _prefix]]
+            : Array.isArray(_prefix)
+                ? _prefix.map(p => {
+                    const re = p instanceof RegExp ? p : new RegExp(str2Regex(p))
                     return [re.exec(id), re]
-                }) : typeof _prefix === 'string' ? // String?
-            [[new RegExp(str2Regex(_prefix)).exec(id), new RegExp(str2Regex(_prefix))]] : [[[], new RegExp]]
-        ).find(p => p[1])
-        if ((usedPrefix = (match[0] || '')[0])) {
-            let noPrefix = id.replace(usedPrefix, '')
-            let [command] = noPrefix.trim().split` `.filter(v => v)
-            command = (command || '').toLowerCase()
-            let isId = plugin.command instanceof RegExp ? // RegExp Mode?
-                plugin.command.test(command) : Array.isArray(plugin.command) ? // Array?
-                    plugin.command.some(cmd => cmd instanceof RegExp ? // RegExp in Array?
-                cmd.test(command) : cmd === command) : typeof plugin.command === 'string' ? // String?
-            plugin.command === command : false
-            if (!isId) continue
+                })
+                : typeof _prefix === 'string'
+                    ? [[new RegExp(str2Regex(_prefix)).exec(id), new RegExp(str2Regex(_prefix))]]
+                    : []
+        const match = matches.find(p => p[0]?.[0])
+        if (!match) continue
+
+        const usedPrefix = match[0][0]
+        const command = (id.replace(usedPrefix, '').trim().split(/\s+/)[0] || '').toLowerCase()
+        const isId = plugin.command instanceof RegExp
+            ? plugin.command.test(command)
+            : Array.isArray(plugin.command)
+                ? plugin.command.some(cmd => cmd instanceof RegExp ? cmd.test(command) : cmd === command)
+                : typeof plugin.command === 'string'
+                    ? plugin.command === command
+                    : false
+        if (isId) {
             isIdMessage = true
+            break
         }
     }
-    let messages = await generateWAMessage(m.chat, { text: isIdMessage ? id : text, mentions: m.mentionedJid }, {
-        userJid: this.user.id,
-        quoted: m.quoted && m.quoted.fakeObj
+
+    const messages = await generateWAMessage(m.chat, {
+        text: isIdMessage ? id : text,
+        mentions: m.mentionedJid || []
+    }, {
+        userJid: this.user?.id || this.user?.jid,
+        quoted: m.quoted?.fakeObj
     })
-    messages.key.fromMe = areJidsSameUser(m.sender, this.user.id)
+    messages.key.fromMe = areJidsSameUser(m.sender, this.user?.id || this.user?.jid)
     messages.key.id = m.key.id
-    messages.pushName = m.name
-    if (m.isGroup)
-        messages.key.participant = messages.participant = m.sender
-    let msg = {
+    messages.pushName = m.pushName || m.name
+    if (m.isGroup) messages.key.participant = messages.participant = m.sender
+
+    this.ev.emit('messages.upsert', {
         ...chatUpdate,
         messages: [WAProto.WebMessageInfo.fromObject(messages)].map(v => (v.conn = this, v)),
         type: 'append'
-    }
-    this.ev.emit('messages.upsert', msg)
+    })
 }

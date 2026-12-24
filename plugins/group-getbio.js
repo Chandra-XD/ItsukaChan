@@ -35,7 +35,7 @@ let handler = async (m, { conn, text, participants }) => {
   if (!bio) throw 'Bio kosong atau diprivate.'
   await m.reply(`Bio @${who.split('@')[0]}:\n${bio}`, { mentions: [who] })
 }
-handler.help = ['getbio', 'bio']
+handler.help = ['getbio']
 handler.tags = ['group']
-handler.command = /^(getbio|bio)$/i
+handler.command = /^getbio$/i
 export default handler

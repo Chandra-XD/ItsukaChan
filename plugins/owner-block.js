@@ -30,8 +30,8 @@ let handler = async (m, { text, conn, usedPrefix, command }) => {
 	}
 	if (res[0]) conn.reply(m.chat, `\n   Sukses ${command} ${res ? `${res.map(v => '@' + v.split("@")[0])}` : ''}`, m, { mentions: res })
 }
-handler.help = ["block", "unblock", "banned", "unbanned"]
+handler.help = ["block", "unblock"]
 handler.tags = ["owner"]
-handler.command = /^(block|unblock|banned|unbanned)$/i
+handler.command = /^(block|unblock)$/i
 handler.owner = true
 export default handler

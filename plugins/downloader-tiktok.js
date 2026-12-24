@@ -32,7 +32,7 @@ let handler = async (m, { conn, args, usedPrefix: _p, command }) => {
 }
 handler.help = ['tiktok'].map(v => v + ' <url>')
 handler.tags = ['downloader']
-handler.command = /^(tt|tiktok)(dl|nowm)?$/i
+handler.command = /^tiktok$/i
 
 export default handler
 

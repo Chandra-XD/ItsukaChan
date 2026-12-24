@@ -19,8 +19,8 @@ let handler = async (m, { conn, args }) => {
   if (!code) throw 'Link grup tidak tersedia. Coba lagi sebentar lagi.'
   await m.reply('https://chat.whatsapp.com/' + code)
 }
-handler.help = ['linkgroup', 'link']
+handler.help = ['link']
 handler.tags = ['group']
-handler.command = /^(link|linkgroup|linkgrup)$/i
+handler.command = /^link$/i
 handler.group = true
 export default handler

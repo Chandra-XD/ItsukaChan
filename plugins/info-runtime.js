@@ -3,7 +3,7 @@ export default function handler(m) {
 }
 handler.help = ['runtime']
 handler.tags = ['info']
-handler.command = /^(up|run)time$/i
+handler.command = /^runtime$/i
 
 function clockString(ms) {
 	let h = isNaN(ms) ? '--' : Math.floor(ms % (3600 * 24) / 3600)

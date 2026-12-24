@@ -3,5 +3,7 @@ let handler = async (m) => {
     let rtotalreg = Object.values(global.db.data.users).filter(user => user.registered == true).length
     m.reply(`*Jumlah database saat ini ${totalreg} user*`)
 }
-handler.command = /^(database|jumlahdatabase|user)$/i
+handler.help = ['database']
+handler.tags = ['info']
+handler.command = /^database$/i
 export default handler

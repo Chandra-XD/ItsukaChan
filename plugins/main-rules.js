@@ -10,5 +10,5 @@ ${txt}
 }
 handler.help = ['rules']
 handler.tags = ['main']
-handler.command = /^(rules|peraturan)$/i
+handler.command = /^rules$/i
 export default handler

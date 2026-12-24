@@ -17,7 +17,6 @@ const {
 } = pkg
 import pkg from "@whiskeysockets/baileys"
 
-let tags = {}
 const defaultMenu = {
   before: `%readmore`,
   header: '`%category`',
@@ -82,6 +81,7 @@ Grup : 10 detik
 
 Join grup bot : https://ln.run/3QVf2
 `
+    const tags = {}
     for (let plugin of help)
       if (plugin && 'tags' in plugin)
         for (let tag of plugin.tags)
@@ -97,7 +97,7 @@ Join grup bot : https://ln.run/3QVf2
       ...Object.keys(tags).map(tag => {
         return header.replace(/%category/g, tags[tag].toUpperCase()) + '\n' + [
           ...help.filter(menu => menu.tags && menu.tags.includes(tag) && menu.help).map(menu => {
-            return menu.help.map(help => {
+            return [...new Set(menu.help.filter(Boolean))].map(help => {
               return body.replace(/%cmd/g, menu.prefix ? help : '%p' + help)
                 .replace(/%islimit/g, menu.limit ? 'Ⓛ' : '')
                 .replace(/%isPremium/g, menu.premium ? 'Ⓟ' : '')
@@ -158,7 +158,7 @@ let { key } = await conn.sendMessage(m.chat, { video: { url: `https://github.com
   }
 handler.help = ['menu']
 handler.tags = ['main']
-handler.command = /^(m|menu|help|\?)$/i
+handler.command = /^menu$/i
 export default handler
 
 const more = String.fromCharCode(8206)

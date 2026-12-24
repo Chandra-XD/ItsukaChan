@@ -11,5 +11,5 @@ let handler = async (m, { conn, isOwner }) => {
 }
 handler.help = ['listgc']
 handler.tags = ['info']
-handler.command = /^listgc|grouplist$/i
+handler.command = /^listgc$/i
 export default handler

@@ -4,9 +4,9 @@ let handler = async (m, { conn }) => {
   if (!code) throw 'Link grup baru tidak tersedia. Coba lagi sebentar lagi.'
   await m.reply('Link grup berhasil direset:\nhttps://chat.whatsapp.com/' + code)
 }
-handler.help = ['revoke', 'resetlink']
+handler.help = ['resetlink']
 handler.tags = ['group']
-handler.command = /^(revoke|resetlink|newlink|revokelink|newinvite)$/i
+handler.command = /^resetlink$/i
 handler.group = true
 handler.admin = true
 handler.botAdmin = true

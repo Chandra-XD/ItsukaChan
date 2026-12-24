@@ -58,6 +58,5 @@ let handler = async (m, { conn, isBotAdmin }) => {
 }
 handler.help = ['del']
 handler.tags = ['misc']
-handler.alias = ['del', 'delete']
-handler.command = /^del(ete)?$/i
+handler.command = /^del$/i
 export default handler

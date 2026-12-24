@@ -830,6 +830,9 @@ export async function presenceUpdate(presenceUpdate) {
   const sender = Object.keys(presenceUpdate?.presences || {})[0]
   const status = presenceUpdate.presences?.[sender]?.lastKnownPresence
   if (!sender || status !== 'composing') return
+  const botJids = [this.user?.id, this.user?.lid, this.user?.jid]
+    .map((jid) => String(jid || '').replace(/:\d+@/, '@')).filter(Boolean)
+  if (botJids.includes(String(sender).replace(/:\d+@/, '@'))) return
 
   // Presence bisa datang sebagai LID sementara data AFK tersimpan di
   // bawah nomornya, atau sebaliknya. Cek semua bentuk yang dikenal.
@@ -844,6 +847,9 @@ export async function presenceUpdate(presenceUpdate) {
     }
   }
   if (!user || !(user.afk > -1)) return
+  // Mengetik yang memicu .afk itu sendiri tidak boleh langsung
+  // membatalkan AFK yang baru saja dimulai.
+  if (Date.now() - user.afk < 10_000) return
 
   if (user.banned) {
     user.afk = -1

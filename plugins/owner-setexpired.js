@@ -1,32 +1,29 @@
 let handler = async (m, { conn, args, usedPrefix, command }) => {
-    if (!args[0] || isNaN(args[0])) throw `Masukkan angka mewakili jumlah hari !\n*Misal : ${usedPrefix + command} 30*`
+    const days = Number(args[0])
+    if (!Number.isFinite(days) || days <= 0 || days > 3650) {
+        throw `Masukkan jumlah hari 1-3650.\nContoh: ${usedPrefix}${command} 30`
+    }
+    const who = args[1]?.endsWith('@g.us') ? args[1] : m.chat
+    if (!who?.endsWith('@g.us')) throw 'Perintah ini hanya untuk grup.'
 
-    let who
-    if (m.isGroup) who = args[1] ? args[1] : m.chat
-    else who = args[1]
+    if (!global.db.data.chats[who]) global.db.data.chats[who] = {}
+    const chat = global.db.data.chats[who]
+    const now = Date.now()
+    const base = Number(chat.expired) > now ? Number(chat.expired) : now
+    chat.expired = base + days * 86400000
 
-    var jumlahHari = 86400000 * args[0]
-    var now = new Date() * 1
-    if (now < global.db.data.chats[who].expired) global.db.data.chats[who].expired = jumlahHari
-    else global.db.data.chats[who].expired = now + jumlahHari
-    conn.reply(m.chat, `Berhasil menetapkan hari kadaluarsa untuk Grup ini selama ${args[0]} hari.\n\nHitung Mundur : ${msToDate(global.db.data.chats[who].expired - now)}`, m)
+    await conn.reply(m.chat, `Berhasil menambah masa aktif grup selama ${days} hari.\nSisa waktu: ${msToDate(chat.expired - now)}`, m)
 }
 handler.help = ['setexpired']
 handler.tags = ['owner']
-handler.command = /^(setexpired|addsewa)$/i
+handler.command = /^setexpired$/i
 handler.owner = true
 handler.group = true
 export default handler
 
 function msToDate(ms) {
-    let temp = ms
-    let days = Math.floor(ms / (24 * 60 * 60 * 1000));
-    let daysms = ms % (24 * 60 * 60 * 1000);
-    let hours = Math.floor((daysms) / (60 * 60 * 1000));
-    let hoursms = ms % (60 * 60 * 1000);
-    let minutes = Math.floor((hoursms) / (60 * 1000));
-    let minutesms = ms % (60 * 1000);
-    let sec = Math.floor((minutesms) / (1000));
-    return days + " hari " + hours + " jam " + minutes + " menit";
-    // +minutes+":"+sec;
+    const days = Math.floor(ms / 86400000)
+    const hours = Math.floor(ms % 86400000 / 3600000)
+    const minutes = Math.floor(ms % 3600000 / 60000)
+    return `${days} hari ${hours} jam ${minutes} menit`
 }

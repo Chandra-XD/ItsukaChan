@@ -3,9 +3,9 @@ let handler = async (m, { conn, text }) => {
   await conn.groupUpdateDescription(m.chat, text)
   await m.reply('Deskripsi grup berhasil diubah.')
 }
-handler.help = ['setdesc', 'sdesc']
+handler.help = ['setdesc']
 handler.tags = ['group']
-handler.command = /^(setdesc|sdesc|setdescription)$/i
+handler.command = /^setdesc$/i
 handler.group = true
 handler.admin = true
 handler.botAdmin = true

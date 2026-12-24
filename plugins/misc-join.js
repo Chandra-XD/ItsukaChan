@@ -1,19 +1,30 @@
-let linkRegex = /chat.whatsapp.com\/([0-9A-Za-z]{20,24})( [0-9]{1,3})?/i
+const linkRegex = /chat\.whatsapp\.com\/(?:invite\/)?([0-9A-Za-z]{20,24})(?:\s+(\d{1,4}))?/i
 
-let handler = async (m, { conn, text, isOwner }) => {
-    let [_, code, expired] = text.match(linkRegex) || []
-    if (!code) throw 'Link Salah'
-    let res = await conn.groupAcceptInvite(code)
-    expired = Math.floor(Math.min(999, Math.max(1, isOwner ? isNumber(expired) ? parseInt(expired) : 0 : 3)))
-    m.reply(`Berhasil Join Grup ${res}${expired ? ` Selama ${expired} Hari` : ''}`)
-    let chats = global.db.data.chats[res]
-    if (!chats) chats = global.db.data.chats[res] = {}
-    if (expired) chats.expired = +new Date() + expired * 1000 * 60 * 60 * 24
+let handler = async (m, { conn, text }) => {
+    const [, code, daysText] = String(text || '').match(linkRegex) || []
+    if (!code) throw 'Link grupnya tidak valid. Contoh: .join https://chat.whatsapp.com/xxxx 30'
+
+    let result
+    try {
+        result = await conn.groupAcceptInvite(code)
+    } catch (e) {
+        throw `Gagal join grup: ${e?.message || e}. Link mungkin kedaluwarsa, grup penuh, atau bot dikeluarkan dari grup itu.`
+    }
+    const groupJid = typeof result === 'string' ? result : result?.id || result?.jid || result?.groupJid
+    if (!groupJid?.endsWith('@g.us')) throw 'WhatsApp tidak mengembalikan grup yang berhasil dimasuki. Coba cek daftar grup bot.'
+
+    const days = daysText ? Math.min(3650, Math.max(1, parseInt(daysText))) : 0
+    if (!global.db.data.chats[groupJid]) global.db.data.chats[groupJid] = {}
+    if (days) global.db.data.chats[groupJid].expired = Date.now() + days * 86400000
+
+    let subject = groupJid
+    try {
+        subject = (await conn.groupMetadata(groupJid))?.subject || subject
+    } catch {}
+    await m.reply(`Berhasil join grup *${subject}*${days ? ` selama ${days} hari` : ''}.`)
 }
 handler.help = ['join']
 handler.tags = ['owner']
 handler.command = /^join$/i
 handler.owner = true
 export default handler
-
-const isNumber = (x) => (x = parseInt(x), typeof x === 'number' && !isNaN(x))

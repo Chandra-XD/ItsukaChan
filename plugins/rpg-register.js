@@ -39,7 +39,7 @@ ${chatnye}
 }
 handler.help = ['daftar']
 handler.tags = ['main']
-handler.command = /^(daftar|reg(ister)?)$/i
+handler.command = /^daftar$/i
 export default handler
 
 function clockString(ms) {

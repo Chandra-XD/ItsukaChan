@@ -11,7 +11,7 @@ let handler = async (m, { conn }) => {
     
 handler.help = ['weekly']
 handler.tags = ['xp']
-handler.command = /^(weekly|mingguan)$/i
+handler.command = /^weekly$/i
 handler.register = true
 export default handler
 

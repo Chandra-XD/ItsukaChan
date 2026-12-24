@@ -7,7 +7,7 @@ export async function before(m) {
         let body = typeof m.text == 'string' ? m.text : false;
         this.bomb = this.bomb ? this.bomb : {};
 
-        let isSurrender = /^((me)?nyerah|surr?ender)$/i.test(m.text);
+        let isSurrender = /^menyerah$/i.test(m.text);
         if (isSurrender) {
             await this.reply(m.chat, `🚩 Menyerah`, m);
             clearTimeout(this.bomb[id][2]);

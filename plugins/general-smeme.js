@@ -136,7 +136,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 }
 
 handler.help = ['smeme <teks atas>|<teks bawah>']
-handler.tags = ['sticker']
-handler.command = /^(smeme|memeg|memegen)$/i
+handler.tags = ['general']
+handler.command = /^smeme$/i
 
 export default handler

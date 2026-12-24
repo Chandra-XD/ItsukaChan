@@ -17,7 +17,7 @@ let handler = async (m, {
 }
 handler.help = ['wikipedia']
 handler.tags = ['tools']
-handler.command = /^(wiki|wikipedia)$/i
+handler.command = /^wikipedia$/i
 export default handler
 
 async function Wikipedia(query) {

@@ -10,6 +10,6 @@ let handler = async (m, { conn, args }) => {
 }
 handler.help = ['bacot']
 handler.tags = ['general']
-handler.command =/^(bacot|bct)$/i
+handler.command = /^bacot$/i
 
 export default handler
