@@ -1,8 +1,8 @@
 import axios from 'axios'
 import * as cheerio from 'cheerio'
 
-// Downloader Instagram: scrape halaman hasil expertsphp,
-// label tombol menentukan video HD / 720p / foto.
+// Downloader Instagram: scrape hasil indown (semua slide carousel
+// ikut, foto maupun video), cadangan expertsphp untuk post tunggal.
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const IG_HOST = /^(?:[a-z0-9-]+\.)*instagram\.com$/i
 const IMAGE_EXT = /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i
@@ -18,8 +18,74 @@ function normalize(url) {
 	return `https://www.instagram.com${u.pathname}`
 }
 
-async function extract(rawUrl) {
-	const url = normalize(rawUrl)
+async function extractIndown(url) {
+	const home = await axios.get('https://indown.net/en', {
+		timeout: 30000,
+		headers: { 'user-agent': UA }
+	})
+	const page = String(home.data)
+	const pick = name => page.match(new RegExp(name + '\\s*=\\s*["\']([^"\']*)["\']'))?.[1]
+	const searchUrl = pick('k_url_search')
+	const token = pick('k_token')
+	if (!searchUrl || !token) throw new Error('indown token not found')
+
+	const body = new URLSearchParams({
+		k_exp: pick('k_exp') || '',
+		k_token: token,
+		q: url,
+		t: '',
+		lang: pick('k_lang') || 'en',
+		v: 'v2',
+		html: ''
+	})
+	const { data } = await axios.post(searchUrl, body.toString(), {
+		timeout: 90000,
+		headers: {
+			'user-agent': UA,
+			'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+			'x-requested-with': 'XMLHttpRequest',
+			origin: 'https://indown.net',
+			referer: 'https://indown.net/en'
+		}
+	})
+	if (!data || data.status !== 'ok' || !data.data) throw new Error('indown empty result')
+
+	const $ = cheerio.load(data.data)
+	const items = []
+	$('.download-items').each((_, el) => {
+		let video = null, image = null
+		$(el).find('a[href]').each((_, a) => {
+			const href = $(a).attr('href')?.replace(/&amp;/g, '&')
+			if (!href || !/^https?:\/\//i.test(href)) return
+			const label = `${$(a).attr('title') || ''} ${$(a).text()}`.toLowerCase()
+			if (label.includes('video')) video = href
+			else if (label.includes('image') || label.includes('photo')) image = href
+		})
+		if (video) {
+			items.push({ type: 'video', url: video })
+			return
+		}
+		// Foto: pilihan resolusi di <select>, yang pertama paling besar.
+		const options = []
+		$(el).find('select option').each((_, o) => {
+			const href = $(o).attr('value')?.replace(/&amp;/g, '&')
+			const width = parseInt($(o).text()) || 0
+			if (href && /^https?:\/\//i.test(href)) options.push({ href, width })
+		})
+		const best = image || options[0]?.href
+		if (!best) return
+		const sd = options.filter(o => o.width && o.width <= 720)
+			.sort((a, b) => b.width - a.width)[0]?.href
+		items.push({ type: 'image', url: best, ...(sd && sd !== best ? { sdUrl: sd } : {}) })
+	})
+
+	const seen = new Set()
+	const uniq = items.filter(item => !seen.has(item.url) && seen.add(item.url))
+	if (!uniq.length) throw new Error('indown no media')
+	return uniq
+}
+
+async function extractExpertsphp(url) {
 	const { data } = await axios.post('https://www.expertsphp.com/download.php', new URLSearchParams({ url }).toString(), {
 		timeout: 45000,
 		headers: {
@@ -41,7 +107,29 @@ async function extract(rawUrl) {
 	const uniqVideos = [...new Set(videos.sort((a, b) => b.hd - a.hd).map(v => v.url))]
 	const uniqImages = [...new Set(images)]
 	if (!uniqVideos.length && !uniqImages.length) throw 'Failed to extract media (post private / link tidak valid?)'
-	return { videos: uniqVideos, images: uniqVideos.length ? [] : uniqImages }
+	if (uniqVideos.length) {
+		return [{
+			type: 'video',
+			url: uniqVideos[0],
+			...(uniqVideos.length > 1 ? { sdUrl: uniqVideos[uniqVideos.length - 1] } : {})
+		}]
+	}
+	return uniqImages.map(url => ({ type: 'image', url }))
+}
+
+async function extract(rawUrl) {
+	const url = normalize(rawUrl)
+	let items
+	try {
+		items = await extractIndown(url)
+	} catch {
+		items = await extractExpertsphp(url)
+	}
+	return {
+		items,
+		videos: items.filter(i => i.type === 'video').map(i => i.url),
+		images: items.filter(i => i.type === 'image').map(i => i.url)
+	}
 }
 
 let handler = async (m, { conn, args }) => {
@@ -57,14 +145,15 @@ let handler = async (m, { conn, args }) => {
 	}
 
 	const sd = /-sd$/i.test(args[1] || '')
-	if (res.videos.length) {
-		const pick = sd && res.videos.length > 1 ? res.videos[res.videos.length - 1] : res.videos[0]
-		let caption = ''
-		if (res.videos.length > 1 && !sd) caption = '_Tambah *-sd* di belakang URL untuk kualitas ringan._'
-		await conn.sendMessage(m.chat, { video: { url: pick }, caption }, { quoted: m })
-	} else {
-		for (const img of res.images) {
-			await conn.sendMessage(m.chat, { image: { url: img } }, { quoted: m })
+	for (const item of res.items) {
+		const pick = sd && item.sdUrl ? item.sdUrl : item.url
+		const caption = !sd && item.sdUrl && res.items.length === 1
+			? '_Tambah *-sd* di belakang URL untuk kualitas ringan._'
+			: ''
+		if (item.type === 'video') {
+			await conn.sendMessage(m.chat, { video: { url: pick }, caption }, { quoted: m })
+		} else {
+			await conn.sendMessage(m.chat, { image: { url: pick }, caption }, { quoted: m })
 		}
 	}
 	await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
