@@ -1,27 +1,29 @@
 import axios from 'axios'
-import { apivisit } from './kanghit.js'
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
 let handler = async (m, { conn, args, usedPrefix: _p, command }) => {
-	if (!args[0]) throw 'Input URL' 
-	if (!/(?:https:?\/{2})?(?:w{3}|vm|vt|t)?\.?tiktok.com\/([^\s&]+)/gi.test(args[0])) throw 'Invalid URL'
-	let { data, code, msg } = await tiktokDl(args[0])
-	if (code !== 0) throw msg
-	await conn.sendMessage(m.chat, { react: { text: `🕑`, key: m.key }})
+	if (!args[0]) throw 'Input URL'
+	if (!/(?:https?:\/\/)?(?:www\.|vm\.|vt\.|t\.)?tiktok\.com\/[^\s&]+/i.test(args[0])) throw 'Invalid URL'
+	await conn.sendMessage(m.chat, { react: { text: '🕑', key: m.key } })
+	let data = await tiktokDl(args[0])
 	if (data?.images?.length) {
 		for (let x = 0; x < data.images.length; x++) {
 			let capt = x == 0 ? data.title : ''
 			await conn.sendMessage(m.chat, { image: { url: data.images[x] }, caption: capt }, { quoted: m })
-			await apivisit
+		}
+		if (data.music) {
+			await conn.sendMessage(m.chat, { audio: { url: abs(data.music) }, mimetype: 'audio/mpeg' }, { quoted: m }).catch(() => {})
 		}
 	} else {
-		// let vid = /hd$/i.test(args[1]) ? `https://www.tikwm.com${data.hdplay}` : `https://www.tikwm.com${data.play}`
-		let desc = `${formatK(data.digg_count)} Likes, ${formatK(data.comment_count)} Comments. TikTok video from ${data.author.nickname} (@${data.author.unique_id}): "${data.title}". ${data.music_info.title}.`
+		let hd = /-?hd$/i.test(args[1] || '')
+		let vid = abs(hd && data.hdplay ? data.hdplay : data.play)
+		let desc = `${formatK(data.digg_count)} Likes, ${formatK(data.comment_count)} Comments. TikTok video from ${data.author?.nickname || '-'} (@${data.author?.unique_id || '-'}): "${data.title || ''}". ${data.music_info?.title || ''}.`
 		let buttons = [{ buttonText: { displayText: 'Audio' }, buttonId: `${_p}tomp3` }]
-		if (!/hd$/i.test(args[1])) buttons.push({ buttonText: { displayText: 'HD Quality' }, buttonId: `${_p + command} ${args[0]} -hd` })
-//		await conn.sendMessage(m.chat, { video: { url: vid }, caption: desc, footer: wm, buttons }, { quoted: m })
-    await conn.sendMessage(m.chat, { video: { url: `https://www.tikwm.com${data.play}` }, caption: desc }, { quoted: m })
-		await apivisit
+		if (!hd && data.hdplay) buttons.push({ buttonText: { displayText: 'HD Quality' }, buttonId: `${_p + command} ${args[0]} -hd` })
+		await conn.sendMessage(m.chat, { video: { url: vid }, caption: desc, buttons }, { quoted: m })
 	}
+	await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
 }
 handler.help = ['tiktok'].map(v => v + ' <url>')
 handler.tags = ['downloader']
@@ -29,13 +31,23 @@ handler.command = /^(tt|tiktok)(dl|nowm)?$/i
 
 export default handler
 
+function abs(path) {
+	if (!path) return path
+	return /^https?:\/\//i.test(path) ? path : `https://www.tikwm.com${path}`
+}
+
 function formatK(num) {
-	return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(num)
+	return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(num || 0)
 }
 
 export async function tiktokDl(url) {
-	let res = await axios.post('https://www.tikwm.com/api', {}, {
-		params: { url, count: 12, cursor: 0, web: 1, hd: 1 }
+	let res = await axios.post('https://www.tikwm.com/api/', new URLSearchParams({
+		url, count: 12, cursor: 0, web: 1, hd: 1
+	}), {
+		headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
+		timeout: 30000
 	})
-	return res.data
+	let { code, msg, data } = res.data || {}
+	if (code !== 0 || !data) throw msg || 'Gagal mengambil video TikTok'
+	return data
 }
