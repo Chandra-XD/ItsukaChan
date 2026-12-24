@@ -6,7 +6,8 @@ import {
 import fs from 'fs'
 import P from 'pino'
 import { makeWASocket } from '../lib/simple.js'
-import { installJadibotLimits } from '../lib/jadibot.js'
+import { installJadibotLimits, jadibotTargetAllowed } from '../lib/jadibot.js'
+import { cachedJidForms, resolvePnJid } from '../lib/lid.js'
 import {
     handler as mainHandler,
     messagesUpdate
@@ -20,13 +21,20 @@ function normalizeNumber(raw) {
     return number
 }
 
-let handler = async (m, { conn, text }) => {
+let handler = async (m, { conn, text, isROwner }) => {
     if (global.conn?.user?.id && conn.user?.id !== global.conn.user.id) {
         return m.reply('Tidak bisa membuat jadibot dari jadibot lain.')
     }
-    const existing = global.conns.get(m.sender)
-    if (existing?.user?.id) {
-        return m.reply(`Jadibot kamu sudah terhubung sebagai ${existing.user.id.split('@')[0]}.`)
+    const senderForms = new Set([
+        ...cachedJidForms(conn, m.sender),
+        ...cachedJidForms(conn, m.participantAlt),
+        ...cachedJidForms(conn, m.key?.participantAlt)
+    ])
+    for (const [key, sock] of global.conns.entries()) {
+        const keyForms = cachedJidForms(conn, key)
+        if (sock?.user?.id && keyForms.some((form) => senderForms.has(form))) {
+            return m.reply(`Jadibot kamu sudah terhubung sebagai ${sock.user.id.split('@')[0]}. Satu user hanya boleh satu jadibot aktif.`)
+        }
     }
 
     const number = normalizeNumber(text)
@@ -44,6 +52,16 @@ let handler = async (m, { conn, text }) => {
         return m.reply(
             'Nomornya tidak valid. Pakai format internasional 10-15 digit, contoh: .jadibot 6281234567890'
         )
+    }
+    if (!isROwner) {
+        const senderPn =
+            await resolvePnJid(conn, m.sender) ||
+            await resolvePnJid(conn, m.participantAlt) ||
+            await resolvePnJid(conn, m.key?.participantAlt)
+        const senderNumber = senderPn ? senderPn.split('@')[0] : ''
+        if (!jadibotTargetAllowed(isROwner, senderNumber, number)) {
+            return m.reply('Jadibot hanya bisa memakai nomor kamu sendiri. Ketik .jadibot dengan nomor WhatsApp yang kamu pakai mengirim command ini.')
+        }
     }
     for (const sock of global.conns.values()) {
         if (sock?.user?.id?.split('@')[0] === number) {
