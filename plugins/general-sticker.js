@@ -7,6 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import crypto from 'crypto'
+import { cachedJidForms } from '../lib/lid.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -26,9 +27,21 @@ const execFileAsync = promisify(execFile)
 // fallback-nya stiker biasa + audio dikirim terpisah biar tidak hilang.
 
 const WAIT_MS = 45_000
+const validBuffer = (buf) => Buffer.isBuffer(buf) && buf.length > 0
 const pending = new Map() // key: chat|sender
 
 const keyOf = (m) => `${m.chat}|${m.sender}`
+
+// Pengirim yang sama bisa datang sebagai LID di satu pesan dan nomor
+// telepon di pesan berikutnya (tombol vs audio), jadi pending dicari
+// di semua bentuk JID-nya, bukan cuma key persis.
+function findPending(conn, m) {
+	for (const jid of cachedJidForms(conn, m.sender)) {
+		const key = `${m.chat}|${jid}`
+		if (pending.has(key)) return [key, pending.get(key)]
+	}
+	return [keyOf(m), undefined]
+}
 
 function clearPending(key) {
 	const p = pending.get(key)
@@ -72,10 +85,71 @@ async function extractAudioFromVideo(videoBuffer) {
 	}
 }
 
+const isWebp = (buf) => validBuffer(buf) && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP'
+
+// Buffer stiker yang bukan WebP (mis. PNG hasil konversi) akan di-upload
+// Baileys sebagai imageMessage, jadi yang sampai ke user gambar biasa
+// (kasus: gambar speedtest balik lagi), bukan stiker. Paksa WebP 512.
+async function ensureWebpSticker(buffer) {
+	if (isWebp(buffer)) return buffer
+	const id = crypto.randomBytes(6).toString('hex')
+	const inFile = path.join(os.tmpdir(), `sticker-raw-${id}`)
+	const outFile = path.join(os.tmpdir(), `sticker-webp-${id}.webp`)
+	try {
+		await fs.promises.writeFile(inFile, buffer)
+		await execFileAsync('/usr/bin/ffmpeg', [
+			'-y', '-i', inFile, '-frames:v', '1',
+			'-vf', 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
+			'-c:v', 'libwebp', '-lossless', '0', '-q:v', '80', outFile
+		], { timeout: 60_000 })
+		const webpBuffer = await fs.promises.readFile(outFile)
+		if (!isWebp(webpBuffer)) throw 'Gagal mengonversi stiker ke WebP.'
+		return webpBuffer
+	} finally {
+		fs.promises.unlink(inFile).catch(() => {})
+		fs.promises.unlink(outFile).catch(() => {})
+	}
+}
+
+// Audio kiriman user sering berupa file mp3/m4a (document), bukan voice
+// note ogg/opus. Dilampirkan apa adanya ke audioStickerMessage, client
+// gagal memutarnya dan stiker tampil sebagai gambar biasa. Konversi
+// dulu ke Ogg/Opus + isi durasi, sama seperti audio dari video.
+async function normalizeAudio(buffer, mime = '') {
+	if (/ogg|opus/i.test(mime) && buffer.subarray(0, 4).toString() === 'OggS') {
+		return { buffer, mimetype: 'audio/ogg; codecs=opus', seconds: 0 }
+	}
+	const id = crypto.randomBytes(6).toString('hex')
+	const inFile = path.join(os.tmpdir(), `sticker-audin-${id}`)
+	const outFile = path.join(os.tmpdir(), `sticker-audout-${id}.ogg`)
+	try {
+		await fs.promises.writeFile(inFile, buffer)
+		await execFileAsync('/usr/bin/ffmpeg', [
+			'-y', '-i', inFile, '-vn', '-map', '0:a:0',
+			'-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', '-ac', '1', outFile
+		], { timeout: 60_000 })
+		const out = await fs.promises.readFile(outFile)
+		let seconds = 0
+		try {
+			const { stdout } = await execFileAsync('/usr/bin/ffprobe', [
+				'-v', 'error', '-show_entries', 'format=duration',
+				'-of', 'default=noprint_wrappers=1:nokey=1', outFile
+			], { timeout: 30_000 })
+			seconds = Math.max(1, Math.round(parseFloat(stdout)) || 0)
+		} catch {}
+		return { buffer: out, mimetype: 'audio/ogg; codecs=opus', seconds }
+	} finally {
+		fs.promises.unlink(inFile).catch(() => {})
+		fs.promises.unlink(outFile).catch(() => {})
+	}
+}
+
 async function sendAudioSticker(conn, m, stickerBuffer, audio) {
 	// audio: { buffer, mimetype } atau { proto } (audioMessage yang sudah ter-upload)
 	const uploadOpts = { upload: conn.waUploadToServer, logger: conn.logger, jid: m.chat }
+	stickerBuffer = await ensureWebpSticker(stickerBuffer)
 	const { stickerMessage } = await conn.prepareWAMessageMedia({ sticker: stickerBuffer }, uploadOpts)
+	if (!stickerMessage) throw 'Upload stiker tidak menghasilkan stickerMessage.'
 	let audioMessage = audio.proto
 	if (!audioMessage) {
 		;({ audioMessage } = await conn.prepareWAMessageMedia(
@@ -94,12 +168,12 @@ async function sendAudioSticker(conn, m, stickerBuffer, audio) {
 }
 
 async function sendStickerMaybeAudio(conn, m, stickerBuffer, audio) {
-	if (!audio) return conn.sendMessage(m.chat, { sticker: stickerBuffer }, { quoted: m })
+	if (!audio) return conn.sendMessage(m.chat, { sticker: await ensureWebpSticker(stickerBuffer) }, { quoted: m })
 	try {
 		return await sendAudioSticker(conn, m, stickerBuffer, audio)
 	} catch (e) {
 		console.log('stiker audio raw gagal, fallback terpisah:', e)
-		await conn.sendMessage(m.chat, { sticker: stickerBuffer }, { quoted: m })
+		await conn.sendMessage(m.chat, { sticker: await ensureWebpSticker(stickerBuffer) }, { quoted: m })
 		if (audio.buffer) {
 			await conn.sendMessage(
 				m.chat,
@@ -110,10 +184,6 @@ async function sendStickerMaybeAudio(conn, m, stickerBuffer, audio) {
 		await m.reply('Stikernya jadi, tapi audionya gagal nempel jadi gw kirim terpisah ya.')
 	}
 }
-
-// Buffer kosong tetap truthy, jadi cek panjangnya sekalian. Dulu buffer
-// kosong lolos lalu wa-sticker-formatter balas "Invalid file type".
-const validBuffer = (buf) => Buffer.isBuffer(buf) && buf.length > 0
 
 // Format gambar yang ditolak wa-sticker-formatter (mis. hasil download
 // bot yang bukan jpeg/png polos) dikonversi dulu ke PNG pakai ffmpeg.
@@ -196,10 +266,10 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 		}
 
 		// Jawaban pilihan dari tombol / perintah lanjutan, tanpa media baru
-		const p = pending.get(key)
+		const [pKey, p] = findPending(conn, m)
 		if (p && !/image|video|webp|audio/i.test(mime)) {
 			if (p.kind === 'image' && (plainCmd || wantGifCmd)) {
-				clearPending(key)
+				clearPending(pKey)
 				return sendStickerMaybeAudio(conn, m, p.stickerBuffer, null)
 			}
 			if (p.kind === 'image' && wantAudioCmd) {
@@ -225,13 +295,13 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 		if (/audio/i.test(mime)) {
 			const buffer = await q.download?.()
 			if (!validBuffer(buffer)) throw 'Gagal download audionya, medianya sudah tidak ada di bot. Kirim ulang audionya ya.'
-			const audio = { buffer, mimetype: mime }
+			const audio = await normalizeAudio(buffer, mime)
 			if (imageUrl) {
 				const stickerBuffer = await createSticker(false, imageUrl, packname || '', author || '', 20)
 				return sendStickerMaybeAudio(conn, m, stickerBuffer, audio)
 			}
 			if (p?.kind === 'image') {
-				clearPending(key)
+				clearPending(pKey)
 				return sendStickerMaybeAudio(conn, m, p.stickerBuffer, audio)
 			}
 			clearPending(key)
@@ -247,7 +317,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 				return sendStickerMaybeAudio(conn, m, stickerBuffer, { buffer })
 			}
 			if (p?.kind === 'audio') {
-				clearPending(key)
+				clearPending(pKey)
 				return sendStickerMaybeAudio(conn, m, stickerBuffer, p.audio)
 			}
 			if (plainCmd) return sendStickerMaybeAudio(conn, m, stickerBuffer, null)
@@ -288,7 +358,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 				return sendStickerMaybeAudio(conn, m, stickerBuffer, { buffer })
 			}
 			if (p?.kind === 'audio') {
-				clearPending(key)
+				clearPending(pKey)
 				const stickerBuffer = await mp4ToWebp(videoBuffer, { pack: packname || '', author: author || '' })
 				return sendStickerMaybeAudio(conn, m, stickerBuffer, p.audio)
 			}
@@ -341,15 +411,18 @@ handler.all = async function (m) {
 	try {
 		if (!m || m.fromMe || m.isBaileys) return
 		if (/^\W?s(tic?ker|tiker)?(gif|audio)?\b/i.test(m.text || '')) return // biar ditangani handler perintah
-		const key = keyOf(m)
-		const p = pending.get(key)
+		const [key, p] = findPending(this, m)
 		if (!p || p.kind !== 'image') return
 		const mime = (m.msg || m).mimetype || ''
-		if (!/audio/i.test(mime) && m.mtype !== 'audioMessage') return
+		const fileName = (m.msg || m).fileName || ''
+		const isAudio = /audio/i.test(mime) || m.mtype === 'audioMessage' || /\.(mp3|ogg|opus|m4a|wav|aac)$/i.test(fileName)
+		if (!isAudio) return
 		const buffer = await m.download?.()
-		if (!buffer) return
+		if (!validBuffer(buffer)) return
 		clearPending(key)
-		await sendStickerMaybeAudio(this, m, p.stickerBuffer, { buffer, mimetype: mime })
+		const audio = await normalizeAudio(buffer, mime)
+		console.log('[stiker] audio diterima mime=', mime, 'file=', fileName, 'bytes=', buffer.length, '-> ogg', audio.buffer.length, 'detik=', audio.seconds)
+		await sendStickerMaybeAudio(this, m, p.stickerBuffer, audio)
 	} catch (e) {
 		console.log('tangkap audio stiker gagal:', e)
 	}
