@@ -604,8 +604,9 @@ export async function handler(chatUpdate) {
         }
         try {
           // Cooldown per user per chat untuk user biasa saja.
-          // Owner dan premium bebas delay. User yang spam diabaikan
-          // diam-diam, user lain di chat yang sama tetap dibalas.
+          // Owner dan premium bebas delay. User yang spam dikasih
+          // react ❌ saja biar ketahuan lagi cooldown, user lain di
+          // chat yang sama tetap dibalas.
           if (!isOwner && !isPrems) {
             const forms = [
               ...senderJids,
@@ -616,7 +617,12 @@ export async function handler(chatUpdate) {
               isGroup: m.isGroup,
               forms
             })
-            if (!cooldown.allowed) return
+            if (!cooldown.allowed) {
+              await this.sendMessage(m.chat, {
+                react: { text: '❌', key: m.key }
+              }).catch(() => {})
+              return
+            }
           }
           await plugin.call(this, m, extra)
           if (!isPrems) m.limit = m.limit || plugin.limit || false
